@@ -1,0 +1,198 @@
+import {stockTray,sendStock} from "./domain/stock.mjs"
+import {spreadAcrossDish,coatingProgress} from "./domain/coating.mjs"
+import {arrive} from "./domain/customers.mjs"
+import {menuOffer,buyMenu} from "./domain/menu-unlocks.mjs"
+import {buyTool,toolOffer} from "./domain/tool-unlocks.mjs"
+import {seasoningOffer,buySeasoning,selectSeasoning} from "./domain/seasonings.mjs"
+import {stepFor,recipeFor,finishJob,kitchen,stationLoad,placementBlock,moveFor,pickupWindow} from "./domain/kitchen.mjs"
+import {sale,failOrder,removeOrder} from "./domain/economy.mjs"
+import {profileFor,catalogForProfile,settle,upgrade,upgradeCost,workshopOpen,staminaRules as standardStamina} from "./domain/progression.mjs"
+import {businessDay} from "./domain/business-day.mjs"
+import {copyData} from "./copy-data.mjs"
+
+export function createGame(settings,random=Math.random,{freeOpening=false}={}) {
+  const staminaRules=freeOpening?{...standardStamina,dayCost:0}:standardStamina
+  const catalog=settings.getInitialConfig(), listeners=new Set()
+  let s,c,openingProfile,seq=0
+  function reset(profile) {
+    openingProfile=null
+    c=catalogForProfile(catalog,profile)
+    const {level,difficulty}=businessDay(c,profile.cleared+1)
+    s={phase:"ready",profile,level,difficulty,
+      now:0,admitted:0,nextArrival:0,orders:[],stats:{served:0,lost:0,revenue:0,tips:0,loss:0},result:null,session:++seq}
+  }
+  const publish=events=>{ for(const e of events) for(const fn of listeners) fn(copyData(e)) }
+  function initialize(saved) { reset(profileFor(saved,catalog)); publish([{type:"SessionChanged"}]); return getGameSnapshot() }
+  function change(fn) {
+    const events=[],emit=(type,p={})=>events.push({type,...p})
+    const error=fn(emit)
+    if(error) return {ok:false,error}
+    publish(events); return {ok:true}
+  }
+  function settleAfterLastGuest(emit) {
+    if(s.admitted===s.level.visitors && s.orders.length===0) settle(s,c,emit)
+  }
+  function scheduleNextArrival() {
+    s.nextArrival=s.admitted>=s.level.visitors?Infinity:s.now+s.difficulty.interval
+  }
+  function useKitchen(cmd,o,emit,toolId) {
+    const error=kitchen(cmd,o,s,c,emit,toolId)
+    // Let the next guest order while the first basket cooks, even on opening day.
+    if(!error && cmd.type==="StartCooking" && s.admitted===1 &&
+       s.admitted<s.level.visitors && s.orders.length<s.difficulty.capacity) {
+      arrive(s,c,random,emit)
+      scheduleNextArrival()
+    }
+    return error
+  }
+  function advance(ms) {
+    if(!Number.isFinite(ms) || ms<0) throw Error("无效时间")
+    if(s.phase!=="open") return
+    const end=s.now+ms
+    change(emit=>{
+      while(s.phase==="open") {
+        let due=s.nextArrival
+        for(const order of s.orders)due=Math.min(due,order.expires,order.job?.end??Infinity)
+        if(due>end) break
+        s.now=due
+        for(const o of [...s.orders]) {
+          if(o.expires<=due) failOrder(s,o,c,"expired",emit)
+          else if(o.job?.end===due) finishJob(o,s,c,emit)
+        }
+        if(s.nextArrival===due) {
+          if(s.orders.length<s.difficulty.capacity && s.admitted<s.level.visitors) arrive(s,c,random,emit)
+          scheduleNextArrival()
+        }
+        settleAfterLastGuest(emit)
+      }
+      if(s.phase==="open") s.now=end
+      for(const o of s.orders) if(o.job?.end!=null) emit("CookingProgressChanged",{orderId:o.id,progress:(s.now-o.job.start)/(o.job.end-o.job.start)})
+    })
+  }
+  function phase(from,to) {
+    if(s.phase!==from) return {ok:false,error:"当前营业状态不支持此操作。"}
+    s.phase=to; publish([{type:"SessionChanged"}]); return {ok:true}
+  }
+  function startGame() {
+    if(s.phase!=="ready") return {ok:false,error:"当前无法开店。"}
+    if(staminaRules.dayCost>0 && s.profile.paidDay!==s.level.day){
+      if(s.profile.energy<staminaRules.dayCost)return {ok:false,error:"体力不足，开店需要 "+staminaRules.dayCost+" 点体力。"}
+      s.profile.energy-=staminaRules.dayCost
+      s.profile.paidDay=s.level.day
+      publish([{type:"EnergyChanged"}])
+    }
+    openingProfile=copyData(s.profile)
+    const result=phase("ready","open")
+    if(result.ok) advance(0)
+    return result
+  }
+  function restartGame() {
+    if(s.phase!=="gameover")return {ok:false,error:"请在营业失败后重试。"}
+    if(s.profile.energy<staminaRules.dayCost)return {ok:false,error:"体力不足，开店需要 "+staminaRules.dayCost+" 点体力。"}
+    reset(s.profile); return startGame()
+  }
+  function resetCampaign() {
+    const profile=profileFor(null,catalog)
+    profile.energy=s.profile.energy
+    reset(profile)
+    publish([{type:"SessionChanged"}])
+  }
+  function creditRewardedVideo() {
+    const before=s.profile.energy
+    s.profile.energy=staminaRules.max
+    if(s.profile.energy!==before)publish([{type:"EnergyChanged"}])
+    return s.profile.energy-before
+  }
+  function dispatchCommand(cmd) {
+    if(cmd?.type==="RestartDay"){
+      if(!openingProfile || !["paused","summary"].includes(s.phase))return {ok:false,error:"请在暂停或达标结算时重新经营本日。"}
+      const profile={...openingProfile,energy:s.profile.energy,visitedCustomerIds:[...s.profile.visitedCustomerIds]}
+      reset(profile)
+      return startGame()
+    }
+    return change(emit=>{
+      if(cmd?.type==="NextLevel") {
+        if(s.phase!=="summary") return "当前没有下一营业日。"
+        reset(s.profile);emit("SessionChanged");return
+      }
+      if(cmd?.type==="UpgradeTool") return upgrade(s,c.tools.find(t=>t.id===cmd.toolId),emit,cmd.kind,c.economy)
+      if(cmd?.type==="UnlockTool") return buyTool(c.tools.find(t=>t.id===cmd.toolId),s,workshopOpen(s.phase),emit)
+      if(cmd?.type==="UnlockMenu") return buyMenu(cmd.menuId,c,s,workshopOpen(s.phase),emit)
+      if(cmd?.type==="UnlockSeasoning") return buySeasoning(cmd.seasoningId,c,s,workshopOpen(s.phase),emit)
+      if(s.phase!=="open") return "请先开始或继续营业。"
+      const o=s.orders.find(o=>o.id===cmd?.orderId)
+      if(!o) return "这张小票已离开柜台。"
+      if(cmd.type==="SelectSeasoning")return selectSeasoning(cmd,o,emit)
+      if(cmd.type==="CoatIngredient" || cmd.type==="SpreadSeasoning")return spreadAcrossDish(cmd,o,emit,()=>finishJob(o,s,c,emit))
+      if(cmd.type==="SendStock")return sendStock(cmd,o,s,c,emit,useKitchen)
+      if(cmd.type==="MoveIngredient"){
+        const move=moveFor(o,c)
+        if(!move || o.itemIndex!==cmd.itemIndex || o.stepIndex!==cmd.stepIndex) return "台面状态已更新，请重新拿取。"
+        if(cmd.from!==move.from || cmd.to!==move.to) return "放错位置了，请放到提示的台面。"
+        const step=stepFor(o,c)
+        if(step)return useKitchen({...cmd,type:step.command},o,emit,step.toolId)
+        cmd={type:"ServeOrder",orderId:o.id}
+      }
+      if(cmd.type!=="ServeOrder") return useKitchen(cmd,o,emit)
+      if(stepFor(o,c) || o.itemIndex!==o.items.length) return "小票上的餐品还未全部打包。"
+      const receipt=sale(o,s,c)
+      if(o.customer.special && receipt.quality<o.customer.minQuality) failOrder(s,o,c,"quality",emit)
+      else {
+        const setMealReward=o.setMealId?(c.economy.setMealReward??0):0
+        if(setMealReward)s.stats.setMealRewards=(s.stats.setMealRewards??0)+setMealReward
+        s.stats.served++; s.stats.tips+=receipt.tip; s.stats.revenue+=receipt.income
+        emit("OrderCompleted",{orderId:o.id,setMealReward,...receipt});emit("RewardGranted",{kind:"sale",amount:receipt.income})
+        removeOrder(s,o,"served",emit)
+      }
+      settleAfterLastGuest(emit)
+    })
+  }
+  function orderTiming(o) {
+    const coverage=o.job?.coating??o.job?.seasoning
+    return {patience:Math.max(0,(o.expires-s.now)/(o.expires-o.arrived)),pickup:pickupWindow(o,s,c),
+      progress:coverage?coatingProgress(coverage):o.job?(s.now-o.job.start)/(o.job.end-o.job.start):0}
+  }
+  function getKitchenTiming(orderId) {
+    const order=s.orders.find(o=>o.id===orderId)
+    return {now:s.now,order:order?orderTiming(order):null}
+  }
+  function orderTitles(order) {
+    if(order.setMealName)return [order.setMealName]
+    const counts=new Map()
+    for(const id of order.items)counts.set(id,(counts.get(id)??0)+1)
+    return Array.from(counts,([id,count])=>c.menu.find(m=>m.id===id).name+(count>1?" ×"+count:""))
+  }
+  function getGameSnapshot() {
+    const orders=s.orders.map(o=>({...o,orderTitles:orderTitles(o),...orderTiming(o),step:stepFor(o,c)??null,recipe:recipeFor(o,c),
+      move:moveFor(o,c),placementBlock:placementBlock(o,stepFor(o,c),s,c),ready:o.itemIndex===o.items.length}))
+    const stationLoads={}
+    for(const id of [...c.tools.map(t=>t.id),"rack"]){
+      stationLoads[id]=stationLoad(id,s,c)
+    }
+    const tools=c.tools.map(t=>{
+      const nextCost=upgradeCost(t,s.profile,"speed",c.economy),nextCapacityCost=upgradeCost(t,s.profile,"capacity",c.economy)
+      const offer=toolOffer(t,s,workshopOpen(s.phase))
+      const canShop=workshopOpen(s.phase) && offer.unlocked && s.profile.cleared>=t.upgradeCleared
+      const rank=s.profile.upgrades[t.id]??0
+      const speed=1+rank*t.efficiencyGain, faster=speed+t.efficiencyGain
+      const savedSeconds=(t.ms*s.difficulty.timeScale*(1/speed-1/faster)/1000).toFixed(2)
+      const shorter=Math.round(100*(1-speed/faster))
+      const speedBenefit=t.id==="shaker"?"撒料行程减 "+shorter+"%":t.id==="board"?"备料省 "+savedSeconds+" 秒，裹粉行程减 "+shorter+"%":"每份省 "+savedSeconds+" 秒"
+      return {...t,...offer,speedBenefit,busy:stationLoads[t.id].occupants[0]??null,
+        capacity:stationLoads[t.id].capacity,rank:s.profile.upgrades[t.id]||0,nextCost,nextCapacityCost,
+        canSpeedUp:canShop && nextCost!==null && s.profile.coins>=nextCost,
+        canExpand:canShop && nextCapacityCost!==null && s.profile.coins>=nextCapacityCost}
+    })
+    const offer=m=>menuOffer(m,c,s,workshopOpen(s.phase))
+    const setMeals=c.setMeals.map(offer)
+    return copyData({...s,finaleDay:c.finale?.day??null,setMealReward:c.economy.setMealReward??0,staminaRules,nextArrival:Number.isFinite(s.nextArrival)?s.nextArrival:null,orders,tools,stationLoads,setMeals,setMeal:c.setMeal?setMeals[0]:null,
+      balance:Math.max(0,s.profile.coins+(["open","paused"].includes(s.phase)?s.stats.revenue-s.stats.loss+(s.stats.setMealRewards??0):0)),
+      menu:c.menu.map(m=>({...offer(m),recipeSteps:c.recipes[m.recipe]})),
+      customers:c.customers.map(guest=>({...guest,unlocked:s.profile.visitedCustomerIds.includes(guest.id)})),
+      seasonings:(c.seasonings??[]).map(spice=>seasoningOffer(spice,c,s,workshopOpen(s.phase)))})
+  }
+  reset(profileFor(null,catalog))
+  return {initialize,startGame,getStockTray:activeId=>stockTray(s,c,activeId),pauseGame:()=>phase("open","paused"),resumeGame:()=>phase("paused","open"),restartGame,resetCampaign,creditRewardedVideo,
+    advance,dispatchCommand,getGameSnapshot,getKitchenTiming,getPhase:()=>s.phase,getProfile:()=>copyData(s.profile),
+    subscribeEvents(fn){listeners.add(fn);return ()=>listeners.delete(fn)}}
+}

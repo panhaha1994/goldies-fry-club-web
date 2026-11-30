@@ -1,0 +1,93 @@
+import {icon} from "./icons.mjs"
+import {art} from "./counter.mjs"
+import {esc,mealOffers} from "./presenter.mjs"
+import {bottleArt,counterAsset} from "../art/worktop.mjs"
+import {equipmentLevel,workshopStations} from "../art/equipment-finishes.mjs"
+import {portraitIds} from "../art/neighbors.mjs"
+const titles={guests:["GUEST BOOK","顾客图鉴"],pick:["SELECT DISH","选择制作餐品"],menu:["RECIPE BOOK","菜单图鉴"],tools:["WORKSHOP","工具升级"],help:["FIELD GUIDE","营业指南"],pause:["ON BREAK","营业暂停"],summary:["DAILY RECEIPT","今日结算"],replay:["NEW GAME","重新经营"]}
+export function dialogContent(view,s,message="",orderId=null,levels,menuPage="dishes",guestPage=0){
+ const [en,name]=view==="restartDay"?["RESTART DAY","重新经营第 "+s.level.day+" 天"]:view==="settings"?["SOUND","声音设置"]:titles[view]
+ const symbol={guests:"menu",pick:"chef",menu:"menu",tools:"tool",help:"help",pause:"pause",summary:"ticket",replay:"reset",restartDay:"reset",settings:"sound"}[view]
+ const title='<div class="dialogtitle"><div><small>'+en+'</small><h2 id="dialogheading">'+icon(symbol,25)+name+'</h2></div><button class="icon" data-close aria-label="关闭">'+icon("close")+'</button></div>'
+ let body=""
+ if(view==="settings")body=[["music","背景音乐"],["effects","操作音效"]].map(([key,label])=>
+  '<label class="cardrow"><b>'+label+'</b><input type="range" aria-label="'+label+'" min="0" max="100" step="10" data-volume="'+key+'" value="'+levels[key]+'"><output id="volume-'+key+'">'+levels[key]+'%</output></label>').join("")+'<p>音量调至 0 即可静音</p>'
+ if(view==="pick"){
+  const o=s.orders.find(x=>x.id===orderId)
+  const wanted=s.menu.find(m=>m.id===o?.items[o.itemIndex])
+  body='<p class="dialogcopy">小票要求 <b>'+esc(wanted?.name)+'</b></p>'+s.menu.filter(m=>m.unlocked).map(m=>'<div class="cardrow">'+art(m.art)+'<div><b>'+esc(m.name)+'</b><small>'+m.price+' 金币</small></div><button class="mini" data-pick="'+esc(m.id)+'">制作</button></div>').join("")
+ }
+ if(view==="menu"){
+  const sets=mealOffers(s),entries=menuPage==="dishes"?s.menu:menuPage==="meals"?sets:[]
+  const pages=[["dishes","单品",s.menu.length],["meals","套餐",sets.length],["spices","香料",s.seasonings?.length]]
+  const pager='<div class="menu-pages" role="group" aria-label="图鉴分类">'+pages.filter(p=>p[2]).map(([id,label])=>
+   '<button type="button" data-menu-page="'+id+'" aria-pressed="'+(menuPage===id)+'">'+label+'</button>').join("")+'</div>'
+  const browsing=["open","paused"].includes(s.phase)
+  body='<p class="dialogcopy menu-balance">可用余额 <b>'+s.profile.coins+' 金币</b></p>'+
+   (s.customers?.length?'<button class="mini guest-entry" data-view="guests">'+icon("menu",18)+'顾客图鉴</button>':'')+
+   (browsing?'<p class="dialogcopy">营业期间可查看菜单，结算后可解锁菜品和香料。</p>':'')+pager+entries.map(m=>{
+   const id=esc(m.id),name=esc(m.name)
+   const state=m.unlocked?'<span class="menu-owned">'+(m.unlockCost===0 && !m.cleared?'初始供应':'已解锁')+'</span>':
+    '<button type="button" class="mini" data-unlock-menu="'+id+'" aria-label="解锁'+name+'，'+m.unlockCost+'金币" aria-describedby="unlock-note-'+id+'" '+(m.canUnlock?'':'disabled')+'>解锁</button>'
+   const note=m.unlocked?'':m.unlockHint
+   return '<div class="cardrow menu-row" data-menu-id="'+id+'" tabindex="-1">'+art(menuPage==="meals"?m.id:m.art)+
+    '<div><b>'+name+'</b><small>'+esc(m.category?m.category+' · ':'')+'售价 '+m.price+' 金币 · 解锁价 '+m.unlockCost+' 金币</small><small>'+
+    esc(m.description??m.recipeSteps.map(x=>x.label).join(' → '))+'</small>'+
+    (m.items && s.setMealReward?'<small>整单交付奖励 +'+s.setMealReward+' 金币</small>':'')+(m.savings>0?'<small>单点合计 '+m.individualPrice+' 金币 · 套餐省 '+m.savings+' 金币</small>':'')+
+    '<small id="unlock-note-'+id+'">'+esc(note)+'</small></div>'+state+'</div>'
+  }).join("")
+  if(menuPage==="spices" && s.seasonings?.length)body+='<section aria-label="香料">'+s.seasonings.map(spice=>{
+   const id=esc(spice.id),name=esc(spice.name)
+   return '<div class="cardrow menu-row" data-seasoning-id="'+id+'" tabindex="-1">'+art(bottleArt(spice))+
+    '<div><b>'+name+'</b><small>买断价 '+spice.unlockCost+' 金币 · 每份加价 +'+spice.priceBonus+' 金币</small><small id="spice-note-'+id+'">'+esc(spice.unlockHint)+'</small></div>'+
+    (spice.unlocked?'<span class="menu-owned">已解锁</span>':'<button type="button" class="mini" data-unlock-seasoning="'+id+'" aria-label="解锁'+name+'，'+spice.unlockCost+'金币" aria-describedby="spice-note-'+id+'" '+(spice.canUnlock?'':'disabled')+'>解锁</button>')+'</div>'
+  }).join("")+'</section>'
+  if(["summary","gameover"].includes(s.phase))body+='<button class="mini" data-act="summary">返回今日结算</button>'
+ }
+ if(view==="guests"){
+  const guests=s.customers??[],pages=Math.max(1,Math.ceil(guests.length/3))
+  const page=Math.min(pages-1,Math.max(0,guestPage))
+  body='<div class="album-tally"><b>已遇 '+guests.filter(g=>g.unlocked).length+' / '+guests.length+' 位</b></div>'+
+   guests.slice(page*3,page*3+3).map(guest=>{
+    const seen=!!guest.unlocked
+    const portrait=seen?(portraitIds.includes(guest.art)?guest.art:"bear"):"guestUnknown"
+    return '<article class="cardrow guest-card'+(seen?'':' unvisited')+'">'+art(portrait)+'<div><b>'+esc(seen?guest.name:"尚未遇见")+'</b>'+
+     (seen?'<small>口味 · '+esc(guest.taste||"待了解")+'</small><small>爱好 · '+esc(guest.hobby||"待了解")+'</small>':'')+'</div></article>'
+   }).join("")+'<div class="album-nav"><button class="mini" data-guest-step="-1" '+(page===0?'disabled':'')+'>上一页</button><span role="status">第 '+(page+1)+' / '+pages+' 页</span><button class="mini" data-guest-step="1" '+(page===pages-1?'disabled':'')+'>下一页</button></div>'
+ }
+ if(view==="tools")body=s.tools.map(t=>{
+  const shortfall=price=>price>s.profile.coins?" · 还差 "+(price-s.profile.coins):""
+  const gate=Math.max(t.cleared,t.upgradeCleared)
+  const gateNote=s.profile.cleared<gate?'<small>完成第 '+gate+' 天可改造</small>':''
+  const grade=equipmentLevel(t,s.profile)
+  const picture=workshopStations.includes(t.id)?'<img class="pixel" alt="" src="'+counterAsset(t.id,grade)+'">':art(t.art)
+  const card='<div class="cardrow" tabindex="-1" data-tool-id="'+esc(t.id)+'">'+picture+'<div><b>'+esc(t.name)+'</b>'
+  if(t.unlockCost && !t.unlocked)return card+'<small>'+esc(t.unlockHint)+'</small></div><button type="button" class="mini" data-buy-tool="'+esc(t.id)+'" '+(t.canUnlock?'':'disabled')+'>购入 · '+t.unlockCost+' 金币</button></div>'
+  const level=t.unlocked?'<small>设备等级 '+grade+' 级</small>':''
+  return card+level+gateNote+'</div><section class="toolbuys">'+
+    '<button class="mini" data-upgrade="'+esc(t.id)+'" '+(t.canSpeedUp?'':'disabled')+'>'+ (t.nextCost===null?'提速已满':t.speedBenefit+' · '+t.nextCost+' 金币'+shortfall(t.nextCost))+'</button>'+
+    '<button class="mini" data-expand="'+esc(t.id)+'" '+(t.canExpand?'':'disabled')+'>'+ (t.nextCapacityCost===null?'容量已满':'容量 '+t.capacity+'→'+(t.capacity+1)+' · '+t.nextCapacityCost+' 金币'+shortfall(t.nextCapacityCost))+'</button></section></div>'
+ }).join("")
+ if(view==="help")body='<div class="dialogcopy"><ol><li>开门接单，点开冷藏料盘，按住小票所需的原料拖到首道工位。做饮料时把空纸杯拖到饮品机，做冰淇淋时拖到冰淇淋机。</li><li>把生鸡拖到备料台，再按住鸡肉，在粉盘的四个区域来回裹粉。每完成一区就会出现勾号，四区裹匀后再把鸡肉拖进炸锅。生牛肉饼在备料台自动整形后即可下锅。炸好后把炸篮拖上沥油架，错过最佳起锅时间会降低品质。</li><li>沥油时炸锅可以接下一份。需要调味时，把食材从沥油架拖到香料台，有指定口味时先按小票选择香料瓶，再按住瓶子扫过四区。撒匀后按小票提示拼盒或入袋。做汉堡时，先将熟鸡排或熟牛肉饼放上拼盒台，再从冷藏料盘依次拖入面包片、生菜和番茄。最后把餐袋拖到取餐铃。</li><li>多单时点小票编号切换。开店前或结算后，可在菜单图鉴用结存金币解锁菜品和香料，也可以升级设备。</li></ol><p>用鼠标或手指按住并拖放。键盘用 Tab 聚焦食材，空格拿起，方向键挑选工位，回车放下。在粉盘或香料台按空格拿起鸡肉或香料瓶，用方向键移动，Esc 松手。</p></div>'
+ if(view==="pause")body='<p class="dialogcopy">营业时钟、顾客耐心和厨房工位已暂停。</p><button class="primary" data-close>'+icon("play")+'继续营业</button><button class="mini" data-act="restartDay">重新经营本日</button>'
+ if(view==="summary"){
+  const result=s.result
+  const rows=result?[["交付 / 流失",s.stats.served+" / "+s.stats.lost],["损耗","−"+s.stats.loss],["达标奖励","+"+result.bonus],["结存金币",s.profile.coins]]:[["完成营业日",s.profile.cleared],["结存金币",s.profile.coins]]
+  if(result && !result.passed)rows.push(["本次失败净所得（已入账）",result.netIncome])
+  const failures=s.profile.failedDays?.find(row=>row.day===s.level.day)
+  if(result?.passed && failures)rows.push(["此前失败 "+failures.attempts+" 次净所得（已入账）",failures.netIncome])
+  if(result && s.stats.setMealRewards)rows.push(["套餐交付奖励","+"+s.stats.setMealRewards])
+  const gap=(goal,actual,unit)=>actual>=goal?"已达标":"还差 "+(goal-actual)+" "+unit
+  const goals=result?'<p>最低交付 '+s.level.targetOrders+' 单，实际 '+s.stats.served+' 单，'+gap(s.level.targetOrders,s.stats.served,"单")+'。<br>最低营业额 '+s.level.targetRevenue+' 金币，实际 '+s.stats.revenue+' 金币，'+gap(s.level.targetRevenue,s.stats.revenue,"金币")+'。</p>':''
+  const income=result?'<div class="daily-income"><div><b>今日营业收入</b><small>含小费 '+s.stats.tips+' 金币</small></div><div class="daily-total"><strong>'+s.stats.revenue+'</strong> 金币</div></div>':''
+  body=income+goals+'<h3>'+(!result?'经营记录':result.passed?(s.level.day===s.finaleDay?'终章完成 · 已开放无尽经营与全设备挑战':'今天的目标达成了！'):'今天提前打烊了')+'</h3><div class="receipt">'+rows.map(([k,v])=>'<div><span>'+k+'</span><b>'+v+'</b></div>').join("")+'</div>'+
+   (result?.unlocked.length?'<div class="unlock"><b>营业进展</b><p>'+result.unlocked.map(esc).join('、')+'</p></div>':'')+
+   (s.staminaRules.dayCost>0?'<p>体力 '+s.profile.energy+' / '+s.staminaRules.max+'</p>':'')+(s.staminaRules.dayCost>0 && s.profile.energy<s.staminaRules.max?'<button class="mini" data-act="energy">看广告回满体力</button>':'')+
+   '<button class="primary" data-act="'+(!result?'replay':result.passed?'next':'retry')+'">'+(!result?'从首日重新经营':result.passed?(s.level.day===s.finaleDay?'进入无尽经营':'准备下一营业日'):'重试本营业日')+' '+icon("arrow",16)+'</button>'
+  if(result?.passed)body+='<button class="mini" data-act="restartDay">重新经营本日</button>'
+  if(result)body+='<button class="mini" data-view="menu">菜单图鉴</button>'
+ }
+ if(view==="replay")body='<p class="dialogcopy">重新经营会用首日进度替换当前通关存档。</p><button class="primary" data-act="reset">确认从第一天开始</button>'
+ if(view==="restartDay")body='<p class="dialogcopy">金币、设备和解锁进度将恢复到本日开店时。订单和计时重新开始，保留当前体力。</p><button class="primary" data-act="confirmDay">确认重开第 '+s.level.day+' 天</button><button class="mini" data-act="cancelDay">取消</button>'
+ return title+body+'<p role="status" id="dialogmsg">'+esc(message)+'</p>'
+}

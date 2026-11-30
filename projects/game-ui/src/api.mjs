@@ -1,0 +1,230 @@
+import {mountShell} from "./shell.mjs"
+import {icon} from "./views/icons.mjs"
+import {sprite} from "./art/sprites.mjs"
+import {drawWindow} from "./art/window.mjs"
+import {counter} from "./views/counter.mjs"
+import {clock,mealOffers} from "./views/presenter.mjs"
+import {dialogContent} from "./views/dialogs.mjs"
+import {installWorktop} from "./views/worktop.mjs"
+
+export function mountGameUI(game) {
+  const removeShell=mountShell()
+  const events=new AbortController(), options={signal:events.signal}
+  const $=id=>document.getElementById(id)
+  const dlg=$("dialog"),scene=$("window"),reduced=matchMedia("(prefers-reduced-motion: reduce)")
+  let stockTicket=null,selected=null,view=null,resumeOnClose=false,dirty=true,snapshot
+  let menuPage="dishes",guestPage=0
+  let depart=null,toastTimer,running=false
+  const line=installWorktop($("worktop"),({type,...payload})=>command(type,payload),notify,()=>game.getStockTray(stockTicket===selected?selected:null),options)
+  $("logo").src=sprite("hen")
+  for(const [key,label,glyph] of [["play","营业台","shop"],["menu","菜单图鉴","menu"],["tools","工具升级","tool"]])
+   document.querySelector('[data-view="'+key+'"]').innerHTML=icon(glyph,18)+label
+  $("manual").innerHTML=icon("help");$("sound").innerHTML=icon("sound")
+  $("kitchentitle").innerHTML=icon("chef",22)+"开放式厨房"
+  $("windowname").innerHTML=icon("shop",18)+"街角取餐窗"
+  dlg.setAttribute("aria-labelledby","dialogheading")
+  function notify(msg){$("toast").textContent=msg;clearTimeout(toastTimer);toastTimer=setTimeout(()=>$("toast").textContent="",3100)}
+  function order(s){return s.orders.find(x=>x.id===selected)||s.orders[0]}
+  function nav(){document.querySelectorAll("[data-view]").forEach(b=>b.classList.toggle("active",b.dataset.view===(view==="guests"?"menu":["menu","tools"].includes(view)?view:"play")))}
+  function show(key,message=""){
+   line.closeTray()
+   if(!dlg.open){
+    resumeOnClose=game.getPhase()==="open"
+    if(resumeOnClose)game.pauseGame()
+   }
+   if(key==="guests" && view!=="guests")guestPage=0
+   if(key==="menu" && view!=="menu" && view!=="guests")menuPage="dishes"
+   view=key;$("dialogbody").innerHTML=dialogContent(key,game.getGameSnapshot(),message,selected,game.sound.levels(),menuPage,guestPage)
+   if(!dlg.open)dlg.showModal()
+   if(key==="guests" && !dlg.contains(document.activeElement))dlg.querySelector("[data-close]")?.focus()
+   nav()
+  }
+  function hide(resume=true){
+   if(resume && view==="guests"){show("menu");dlg.querySelector('[data-view="guests"]')?.focus();return}
+   if(resume && view==="restartDay"){show(game.getPhase()==="paused"?"pause":"summary");return}
+   if(dlg.open)dlg.close()
+   view=null
+   if(resume && resumeOnClose && game.getPhase()==="paused")game.resumeGame()
+   resumeOnClose=false;dirty=true;nav();paint()
+  }
+  function paint(){
+   if(dirty)snapshot=game.getGameSnapshot()
+   const s=snapshot,o=order(s)
+   const live=dirty?{now:s.now,order:o}:game.getKitchenTiming(o?.id)
+   running=s.phase==="open"
+   selected=o?.id??null
+   if(dirty){
+    const focused=document.activeElement,attr=["data-act","data-station","data-order"].find(a=>focused?.hasAttribute(a)),value=attr&&focused.getAttribute(attr)
+    const v=counter(s,o)
+    for(const key of ["day","status","metrics","ticket"])$(key).innerHTML=v[key]
+    $("windowstate").innerHTML='<i></i>'+({ready:"STANDBY",open:"OPEN",paused:"PAUSED",summary:"CLOSED",gameover:"CLOSED",finished:"CLOSED"}[s.phase])
+    if(attr && !dlg.open)document.querySelector('['+attr+'="'+CSS.escape(value)+'"]:not(:disabled)')?.focus({preventScroll:true})
+    line.render(s,o)
+    dirty=false
+   }
+   const remaining=clock(s.level.duration-live.now)
+   if($("remaining").textContent!==remaining)$("remaining").textContent=remaining
+   for(const ticket of s.orders){
+    const urgent=(ticket.expires-live.now)/(ticket.expires-ticket.arrived)<=.2
+    const chip=$("ticket").querySelector('[data-order="'+CSS.escape(ticket.id)+'"] .urgent-label')
+    if(chip && chip.hidden===urgent)chip.hidden=!urgent
+    const current=ticket.id===selected && $("ticket-urgent")
+    if(current && current.hidden===urgent)current.hidden=!urgent
+   }
+   const meter=live.order
+   if(meter && $("patiencebar")){
+    $("patiencebar").value=meter.patience
+    const percent=Math.ceil(meter.patience*100)+"%"
+    if($("patiencetext").textContent!==percent)$("patiencetext").textContent=percent
+   }
+   if(o?.job && $("jobbar"))$("jobbar").value=meter.progress
+   line.updateTiming(meter,o?.job)
+   const elapsed=depart?performance.now()-depart.at:Infinity
+   if(elapsed>1200)depart=null
+   drawWindow(scene,s.orders,selected,depart?{...depart,travel:reduced.matches?0:elapsed/1200}:null,s.phase,live.now,reduced.matches)
+  }
+  const unsubscribe=game.subscribeEvents(e=>{
+   if(e.type!=="CookingProgressChanged")dirty=true
+   if(e.type==="OrderCompleted"){notify("✓ 交付成功 +"+e.income+" 金币（小费 "+e.tip+"）"+(e.setMealReward?" · 套餐奖 +"+e.setMealReward:""))}
+   if(e.type==="OrderFailed")notify((e.reason==="quality"?"品质未达到顾客要求":"顾客已离开")+" · 损耗 "+e.loss+" 金币")
+   if(e.type==="CustomerLeft" && e.reason!=="closed")depart={...e,at:performance.now()}
+   if(e.type==="LevelCompleted" || e.type==="GameOver"){if(view!=="summary")show("summary")}
+  })
+  function command(type,p={}){
+   const result=game.dispatchCommand({type,orderId:selected,...p})
+   if(result.ok && ["SelectMenuItem","MoveIngredient","SendStock"].includes(type))stockTicket=p.orderId??selected
+   if(result.ok && (type==="SendStock"||type==="SelectSeasoning"))selected=p.orderId
+   if(type==="CoatIngredient"||type==="SpreadSeasoning"){
+    // Only a newly covered area or the finished job invalidates the kitchen.
+    if(dirty){
+     const keyboardSource=document.activeElement?.closest(".coverage-tool")
+     if(result.ok)selected=p.orderId
+     paint()
+     if(keyboardSource && !keyboardSource.isConnected && !$("piece").hidden)$("piece").focus({preventScroll:true})
+    }
+    return result.ok
+   }
+   if(!result.ok){if(dlg.open)$("dialogmsg").textContent=result.error;else notify(result.error)}
+   dirty=true;paint()
+   if(result.ok && type==="SelectMenuItem"){
+    const pickup=$("piece").hidden?document.querySelector(".stockopen"):$("piece")
+    pickup?.focus({preventScroll:true})
+    if(matchMedia("(max-width:735px)").matches)$("worktop").scrollIntoView({block:"nearest"})
+   }
+   return result.ok
+  }
+  async function act(action){
+   switch(action){
+    case "start": {depart=null;const r=game.startGame();if(!r.ok)notify(r.error);break}
+    case "energy": {
+     const r=await game.watchEnergyAd(),message=r.ok?"体力 +"+r.amount:r.error
+     if(events.signal.aborted)return
+     if(dlg.open)show(view,message);else notify(message)
+     break
+    }
+    case "pause":show("pause");break
+    case "summary":show("summary");break
+    case "dish": {
+     const s=game.getGameSnapshot(),o=order(s)
+     if(s.menu.filter(m=>m.unlocked).length>1)show("pick")
+     else if(o)command("SelectMenuItem",{menuId:o.items[o.itemIndex]})
+     break
+    }
+    case "next":hide(false);command("NextLevel");break
+   case "restartDay":show("restartDay");break
+   case "cancelDay":show(game.getPhase()==="paused"?"pause":"summary");break
+   case "confirmDay":
+    if(view==="restartDay" && command("RestartDay")){depart=null;hide(false)}
+    break
+    case "retry": {const r=game.restartGame();if(!r.ok){show("summary",r.error);break}hide(false);depart=null;break}
+    case "replay":show("replay");break
+    case "reset":hide(false);game.resetCampaign();depart=null;break
+   }
+   dirty=true;paint()
+  }
+  function selectTicket(id){
+   if(stockTicket===id && selected===id)return
+   stockTicket=id;selected=id;dirty=true;paint()
+  }
+  // A touch immediately after a drag can end without a compatibility click.
+  let ticketTouch=null
+  $("ticket").addEventListener("pointerdown",e=>{
+   if(e.pointerType!=="touch" || !e.isPrimary)return
+   const id=e.target.closest("[data-order]")?.dataset.order
+   ticketTouch=id?{pointer:e.pointerId,id,x:e.clientX,y:e.clientY}:null
+  },options)
+  $("ticket").addEventListener("pointercancel",()=>{ticketTouch=null},options)
+  $("ticket").addEventListener("pointerup",e=>{
+   const tap=ticketTouch
+   if(!tap || tap.pointer!==e.pointerId)return
+   ticketTouch=null
+   if(Math.hypot(e.clientX-tap.x,e.clientY-tap.y)<10 &&
+      document.elementFromPoint(e.clientX,e.clientY)?.closest("[data-order]")?.dataset.order===tap.id)selectTicket(tap.id)
+  },options)
+  document.addEventListener("click",e=>{
+   const b=e.target.closest("button");if(!b)return
+   game.sound.activate()
+   const {act:action,view:panel,order:id,upgrade}=b.dataset
+   if(action)return act(action)
+   if(b.hasAttribute("data-close"))return hide()
+   if(b.dataset.pick){hide();return command("SelectMenuItem",{menuId:b.dataset.pick})}
+   if(view==="guests" && b.dataset.guestStep){
+    guestPage+=Number(b.dataset.guestStep)
+    show("guests")
+    const step=dlg.querySelector('[data-guest-step="'+b.dataset.guestStep+'"]:not(:disabled)') || dlg.querySelector('[data-guest-step]:not(:disabled)')
+    step?.focus({preventScroll:true})
+    dlg.scrollTop=0
+    return
+   }
+   if(view==="menu" && b.dataset.menuPage){
+    menuPage=b.dataset.menuPage
+    show("menu")
+    dlg.scrollTop=0
+    dlg.querySelector('[data-menu-page][aria-pressed="true"]')?.focus({preventScroll:true})
+    return
+   }
+   if((b.dataset.unlockMenu||b.dataset.unlockSeasoning) && view==="menu"){
+    const seasoning=b.dataset.unlockSeasoning,id=seasoning||b.dataset.unlockMenu,scroll=dlg.scrollTop
+    const bought=seasoning?command("UnlockSeasoning",{seasoningId:id}):command("UnlockMenu",{menuId:id})
+    if(bought){
+     const item=seasoning?snapshot.seasonings.find(row=>row.id===id):
+      [...snapshot.menu,...mealOffers(snapshot)].find(row=>row.id===id)
+     show("menu",item.name+(seasoning?"已加入香料台。":"已加入菜单。"))
+     dlg.scrollTop=scroll
+     dlg.querySelector('[data-'+(seasoning?"seasoning":"menu")+'-id="'+CSS.escape(id)+'"]')?.focus({preventScroll:true})
+    }
+    return
+   }
+   if(panel)return panel==="play"?hide():show(panel)
+   if(id){selectTicket(id);return}
+   if(b.dataset.buyTool && view==="tools"){
+    const toolId=b.dataset.buyTool
+    if(command("UnlockTool",{toolId})){
+     const tool=snapshot.tools.find(t=>t.id===toolId)
+     show("tools",tool.name+"已购入，已放到厨房。")
+     dlg.querySelector('[data-tool-id="'+CSS.escape(toolId)+'"]')?.focus({preventScroll:true})
+    }
+    return
+   }
+   if(upgrade && command("UpgradeTool",{toolId:upgrade})){show("tools","升级成功，工位制作时间已缩短。");return}
+   if(b.dataset.expand && command("UpgradeTool",{toolId:b.dataset.expand,kind:"capacity"})){show("tools","扩容成功，增加了一个位置。");return}
+   if(b.id==="alltools")show("tools")
+   if(b.id==="manual")show("help")
+   if(b.id==="sound")show("settings")
+  },options)
+  dlg.addEventListener("input",e=>{
+   const key=e.target.dataset.volume
+   if(!key)return
+   game.sound.setVolume(key,e.target.valueAsNumber)
+   $("volume-"+key).textContent=e.target.value+"%"
+  },options)
+  dlg.addEventListener("cancel",e=>{e.preventDefault();hide()},options)
+  document.addEventListener("keydown",e=>{if(e.key==="Escape" && !dlg.open && game.getPhase()==="open"){e.preventDefault();show("pause")}},options)
+  paint()
+  return {
+    notify,
+    renderFrame(){if(running||dirty||depart)paint()},
+    pauseForBackground(){line.cancel();if(game.getPhase()==="open")show("pause")},
+    dispose(){events.abort();unsubscribe();clearTimeout(toastTimer);line.dispose();removeShell()}
+  }
+}
