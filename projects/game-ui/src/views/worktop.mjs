@@ -48,7 +48,7 @@ function zoneIds(tools){
 export function stockBin(row){
  return '<button type="button" class="stockbin" data-stock="'+esc(row.id)+'" aria-describedby="linestatus"><img alt="" draggable="false" src="'+ingredientAsset(row.art)+'"><b>'+esc(row.name)+'</b></button>'
 }
-export function installWorktop(root,onMove,notify,getStock,options){
+export function installWorktop(root,onMove,notify,getStock,options,onClose=()=>{}){
  const coverage=installCoverage(root,onMove,options)
  const equipment=root.querySelector("#equipment"),piece=root.querySelector("#piece")
  const bins=document.createElement("div")
@@ -94,16 +94,17 @@ export function installWorktop(root,onMove,notify,getStock,options){
   bins.hidden=!trayOpen
   if(!trayOpen)return
   stockRows=getStock()
-  const roster=stockRows.map(row=>row.id).join("|")
-  if(bins.dataset.roster!==roster){bins.innerHTML=stockRows.map(stockBin).join("");bins.dataset.roster=roster}
-  for(const button of bins.children){
+  const draft=stockRows.some(row=>row.command?.type==="StartPrep")
+  const roster=String(draft)+stockRows.map(row=>row.id).join("|")
+  if(bins.dataset.roster!==roster){bins.innerHTML=(draft?"":'<button type="button" class="mini tray-prep" data-view="prep">自由备餐 · 选菜和口味</button>')+stockRows.map(stockBin).join("");bins.dataset.roster=roster}
+  for(const button of bins.querySelectorAll("[data-stock]")){
    const row=stockRows.find(r=>r.id===button.dataset.stock)
    button.title=row.name+" · "+row.detail+(row.command?" → "+zoneName(row.targetId):"")
    button.setAttribute("aria-label",button.title)
   }
  }
  function closeTray(){
-  coverage.cancel();cancel();trayOpen=false;refreshTray()
+  coverage.cancel();cancel();trayOpen=false;onClose();refreshTray()
  }
  function pickSource(button){
   if(button===piece)return active
@@ -117,7 +118,7 @@ export function installWorktop(root,onMove,notify,getStock,options){
   if(move.command){
    const target=slots.get(move.to)
    target?.classList.add("stocktarget")
-   target?.querySelector('.unit[data-order-id="'+CSS.escape(move.orderId)+'"]')?.classList.add("stockslot")
+   if(move.orderId)target?.querySelector('.unit[data-order-id="'+CSS.escape(move.orderId)+'"]')?.classList.add("stockslot")
   }
  }
  const at=(x,y)=>document.elementFromPoint(x,y)?.closest("[data-zone]")?.dataset.zone
@@ -142,9 +143,11 @@ export function installWorktop(root,onMove,notify,getStock,options){
   let ok=false
   if(!to)notify("按住物品，拖到标有箭头的台面再松手。")
   else if(move.command && to!==move.to)notify("放错了，请把"+move.name+"拖到"+zoneName(move.to)+"。")
+  else if(move.command?.type==="StartPrep" && onOther)notify("请放到空闲的设备上。")
   else if(move.command)ok=onMove({...move.command,to,targetOrderId:onOther?unit.dataset.orderId:move.orderId})
   else ok=onMove({type:"MoveIngredient",orderId:move.orderId,itemIndex:move.itemIndex,stepIndex:move.stepIndex,from:move.from,to,targetOrderId:to==="bench" && onOther?unit.dataset.orderId:move.orderId})
   if(ok && move.command){
+   if(move.command.type==="StartPrep")move.orderId=ok
    if(!nextLayer)closeTray()
    const flour=slots.get(to)?.querySelector('.flour-surface[data-id="'+CSS.escape(move.orderId)+'"] .coat-food')
    hint(nextLayer?currentStockHint:flour?"按住食材，在粉盘四个区域来回裹粉。":move.name+"已放到"+zoneName(to)+"。")
@@ -222,7 +225,7 @@ export function installWorktop(root,onMove,notify,getStock,options){
   if(!e.target.closest('[data-zone="stock"]') || e.target.closest(".stockgrid"))return
   const toggle=slots.get("stock")?.querySelector(".stockopen")
   if(!toggle || toggle.disabled)return
-  cancel();trayOpen=!trayOpen;refreshTray()
+  cancel();trayOpen=!trayOpen;if(!trayOpen)onClose();refreshTray()
   hint(currentStockHint||(trayOpen?"按住小票所需的原料，拖到对应工位。":"点开冷藏料盘取料。"))
  },options)
  function render(s,o){
@@ -314,13 +317,18 @@ export function installWorktop(root,onMove,notify,getStock,options){
    const working=manual?coverageHint(o.job,o.seasoningRequests?.[o.itemIndex]):o?.job?.toolId==="rack"?"沥油中":o?.job?o.step.label+"中":""
    const idle=s.phase==="ready"?"开门后，点开冷藏料盘取料。":o?"点开冷藏料盘，拖出小票所需的原料。":"等候下一张小票。"
    const directions=o?.job?.seasoning?o.job.seasoning.requiredId&&!o.job.seasoning.selectedId?"。":"。按住香料瓶，在食材上来回撒料。":"。按住食材在粉盘内来回拖动。"
-   hint(o?.placementBlock||currentStockHint||(trayOpen?"按住小票所需的原料，拖到对应工位。":active?.hint||(manual?working+directions:next?working+"，点 #"+String(next.number).padStart(2,"0")+" 小票可先备料。":working||idle)))
+   const draft=trayOpen && stockRows.find(row=>row.command?.type==="StartPrep")
+   hint((draft?draft.detail+" · 拖"+draft.name+"到"+zoneName(draft.targetId):"")||o?.placementBlock||currentStockHint||(trayOpen?"按住小票所需的原料，拖到对应工位。":active?.hint||(manual?working+directions:next?working+"，点 #"+String(next.number).padStart(2,"0")+" 小票可先备料。":working||idle)))
   }
  }
  function updateTiming(o,job){
-  const value=o?.pickup?(o.pickup.remaining>0?"最佳起锅还剩 "+(o.pickup.remaining/1000).toFixed(1)+" 秒":"起锅已晚 · 品质 "+Math.round(o.pickup.quality)):(job?(job.seasoning?"调味进度 ":job.coating?"裹粉进度 ":"工序进度 ")+Math.round(o.progress*100)+"%":"")
+  const value=o?.pickup?(o.pickup.remaining>0?"最佳起锅还剩 "+(o.pickup.remaining/1000).toFixed(1)+" 秒":"起锅已晚 · 品质 "+Math.round(o.pickup.quality)):(job?(job.seasoning?"调味进度 ":job.coating?"裹粉进度 ":"工序进度 ")+Math.round((o?.progress??0)*100)+"%":"")
   if(timing.textContent!==value)timing.textContent=value
   timing.classList.toggle("late",Boolean(o?.pickup && o.pickup.remaining<0))
  }
- return {render,updateTiming,cancel(){coverage.cancel();cancel()},closeTray,dispose(){coverage.cancel();cancel();ghost.remove()}}
+ return {render,updateTiming,openTray(){
+  cancel();trayOpen=true;refreshTray()
+  const row=stockRows[0]
+  if(row){hint(row.detail+" · 拖"+row.name+"到"+zoneName(row.targetId));bins.querySelector("[data-stock]")?.focus()}
+ },cancel(){coverage.cancel();cancel()},closeTray,dispose(){coverage.cancel();cancel();ghost.remove()}}
 }

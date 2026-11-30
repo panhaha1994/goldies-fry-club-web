@@ -14,12 +14,13 @@ export function counter(s,o) {
  return {day:'<span class="daynum">DAY '+pad(d.day)+'</span><span>'+esc(d.name)+'</span><small>'+(s.staminaRules.dayCost===0?"免体力试玩":"体力 "+s.profile.energy+"/"+s.staminaRules.max)+'</small>',
  status:s.phase==="open"?'<button class="icon labeled" data-act="pause">'+icon("pause",15)+' 暂停营业</button>':'<span class="statuschip"><i></i>'+({ready:"准备营业",paused:"营业暂停",summary:"今日达标",gameover:"已打烊",finished:"已结算"}[s.phase]||"")+'</span>',
  metrics:[metric(icon("coin"),"持有金币",s.balance,"balance"),metric(icon("up"),"今日营业额",s.stats.revenue+" 金币","revenue"),metric(icon("ticket"),"已交付",s.stats.served+" 单","served"),metric(icon("clock"),"剩余时间",clock(d.duration-s.now),"remaining")].join(""),
- ticket:ticket(s,o)}
+ ticket:(s.phase==="open"?'<div class="orderlist"><button data-view="prep">提前备餐 · 成品柜 '+(s.preparedFood??[]).reduce((n,row)=>n+row.count,0)+'</button>'+
+ s.orders.filter(row=>row.canServePrepared).map(row=>'<button data-serve="'+esc(row.id)+'">从柜中交付 #'+pad(row.number)+'</button>').join("")+'</div>':"")+ticket(s,o)}
 }
 function milestone(s){
  const offers=[...s.menu,...mealOffers(s)]
- if(s.level.day<=s.finaleDay){
-  const day="第 "+s.level.day+" 天"+(s.level.day===s.finaleDay?"终章":"")
+ if(!s.level.endless){
+  const day="第 "+s.level.day+" 天"
   return "菜单 "+offers.filter(m=>m.unlocked).length+"/"+offers.length+" · "+day+" · 交付 "+s.level.targetOrders+" 单 / 营业额 "+s.level.targetRevenue+" 金币"
  }
  const complete=s.tools.filter(t=>t.unlocked && t.nextCost===null && t.nextCapacityCost===null).length
@@ -37,11 +38,12 @@ function ticket(s,o){
  if(s.phase==="summary" || s.phase==="gameover")return '<div class="tickethead"><h2>营业已结束</h2></div><p>完成 '+s.stats.served+' 单，营业额 '+s.stats.revenue+' 金币。</p>'+action("summary","查看今日结算","ticket")
  if(!o) return '<div class="tickethead"><h2>等候来客</h2></div><div class="waiting">'+art("bag")+'<p>下一位顾客即将到店</p></div>'
  const current=o.items[o.itemIndex]||o.items.at(-1), dish=s.menu.find(m=>m.id===current)
- const choices=s.orders.length>1?'<div class="orderlist">'+s.orders.map(x=>{
+ const choices=(s.orders.length>1||o.isPrep)?'<div class="orderlist">'+s.orders.map(x=>{
   const state=x.ready?"可递餐":x.hold?"待起锅":x.job?.toolId==="rack"?"沥油中":x.job?x.step.label+"中":x.selectedMenu?x.step.label:"待选餐"
   const flavor=x.seasoningRequests?.[Math.min(x.itemIndex,x.items.length-1)]
   return '<button data-order="'+esc(x.id)+'" class="'+(x.id===(o.ticketId??o.id)?'on':'')+'" aria-pressed="'+(x.id===(o.ticketId??o.id))+'"><strong class="order-title">'+(x.id===(o.ticketId??o.id)?'▶ ':'')+x.orderTitles.map(esc).join('<br>')+'</strong>#'+pad(x.number)+' '+esc(x.customer.name)+(flavor?' · '+esc(flavor.name)+' +'+flavor.priceBonus:'')+' · '+esc(state)+(x.items.length>1?' · 已装袋 '+(x.packedCount??x.itemIndex)+'/'+x.items.length:'')+'<span class="urgent-label" hidden> ⏱ 即将超时</span></button>'
  }).join("")+'</div>':""
+ if(o.isPrep)return choices+'<div class="tickethead"><h2>提前备餐</h2></div><div class="foodrow">'+art(dish.art)+'<strong>'+esc(o.displayName??dish.name)+" · "+esc(o.seasoningRequests?.[0]?.name??"原味")+'</strong></div>'+recipeLine(o.recipe,o.stepIndex)+'<div class="next">'+esc(instruction(o))+'</div>'
  const portions=o.portions && !o.ready?'<div class="orderlist" aria-label="选择本单餐品">'+o.portions.map(p=>
   '<button type="button" data-portion="'+esc(p.id)+'" aria-pressed="'+(p.id===o.id)+'" '+(p.packed?'disabled':'')+' class="'+(p.id===o.id?'on':'')+'">'+
   (p.id===o.id?'▶ ':'')+'第 '+(p.itemIndex+1)+' 份 · '+esc(s.menu.find(m=>m.id===o.items[p.itemIndex]).name)+(p.packed?' ✓ 已装袋':'')+'</button>').join("")+'</div>':""

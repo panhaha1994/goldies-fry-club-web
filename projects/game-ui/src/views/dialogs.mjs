@@ -7,12 +7,18 @@ import {portraitIds} from "../art/neighbors.mjs"
 function workshopLabel(action,price){
  return '<span>'+action+'</span>'+(price==null?'':'<span class="workshop-price">'+price+' 金币</span>')
 }
-const titles={guests:["GUEST BOOK","顾客图鉴"],pick:["SELECT DISH","选择制作餐品"],menu:["RECIPE BOOK","菜单图鉴"],tools:["WORKSHOP","工具升级"],help:["FIELD GUIDE","营业指南"],pause:["ON BREAK","营业暂停"],summary:["DAILY RECEIPT","今日结算"],replay:["NEW GAME","重新经营"]}
+const titles={prep:["PREP","提前备餐"],guests:["GUEST BOOK","顾客图鉴"],pick:["SELECT DISH","选择制作餐品"],menu:["RECIPE BOOK","菜单图鉴"],tools:["WORKSHOP","工具升级"],help:["FIELD GUIDE","营业指南"],pause:["ON BREAK","营业暂停"],summary:["DAILY RECEIPT","今日结算"],replay:["NEW GAME","重新经营"]}
 export function dialogContent(view,s,message="",orderId=null,levels,menuPage="dishes",guestPage=0,localSlot=null){
  const [en,name]=view==="restartDay"?["RESTART DAY","重新经营第 "+s.level.day+" 天"]:view==="settings"?["SOUND","声音设置"]:titles[view]
- const symbol={guests:"menu",pick:"chef",menu:"menu",tools:"tool",help:"help",pause:"pause",summary:"ticket",replay:"reset",restartDay:"reset",settings:"sound"}[view]
+ const symbol={prep:"chef",guests:"menu",pick:"chef",menu:"menu",tools:"tool",help:"help",pause:"pause",summary:"ticket",replay:"reset",restartDay:"reset",settings:"sound"}[view]
  const title='<div class="dialogtitle"><div><small>'+en+'</small><h2 id="dialogheading">'+icon(symbol,25)+name+'</h2></div><button class="icon" data-close aria-label="关闭">'+icon("close")+'</button></div>'
  let body=""
+ if(view==="prep"){
+  const work=s.prepWork??[],food=s.preparedFood??[]
+  body='<h3>制作中</h3>'+(work.length?work.map(row=>'<div class="cardrow"><b>'+esc(row.displayName)+" · "+esc(row.seasoningRequests?.[0]?.name??"原味")+'</b><button class="mini" data-work="'+esc(row.id)+'">继续制作</button></div>').join(""):'<p>暂无在制餐品</p>')+
+   '<h3>成品柜</h3>'+(food.length?food.map(row=>'<div class="cardrow"><b>'+esc(row.name)+" · "+esc(row.seasoningName||"原味")+'</b><strong>× '+row.count+'</strong></div>').join(""):'<p>暂无成品</p>')+
+   '<h3>新备一份</h3><p>选好餐品和口味，再把原料拖到工位。</p><div id="prepchoices"></div>'
+ }
  if(view==="settings")body=[["music","背景音乐"],["effects","操作音效"]].map(([key,label])=>
   '<label class="cardrow"><b>'+label+'</b><input type="range" aria-label="'+label+'" min="0" max="100" step="10" data-volume="'+key+'" value="'+levels[key]+'"><output id="volume-'+key+'">'+levels[key]+'%</output></label>').join("")+'<p>音量调至 0 即可静音</p>'
  if(view==="pick"){
@@ -83,10 +89,10 @@ export function dialogContent(view,s,message="",orderId=null,levels,menuPage="di
   const gap=(goal,actual,unit)=>actual>=goal?"已达标":"还差 "+(goal-actual)+" "+unit
   const goals=result?'<p>最低交付 '+s.level.targetOrders+' 单，实际 '+s.stats.served+' 单，'+gap(s.level.targetOrders,s.stats.served,"单")+'。<br>最低营业额 '+s.level.targetRevenue+' 金币，实际 '+s.stats.revenue+' 金币，'+gap(s.level.targetRevenue,s.stats.revenue,"金币")+'。</p>':''
   const income=result?'<div class="daily-income"><div><b>今日营业收入</b><small>含小费 '+s.stats.tips+' 金币</small></div><div class="daily-total"><strong>'+s.stats.revenue+'</strong> 金币</div></div>':''
-  body=income+goals+'<h3>'+(!result?'经营记录':result.passed?(s.level.day===s.finaleDay?'终章完成 · 已开放无尽经营与全设备挑战':'今天的目标达成了！'):'今天提前打烊了')+'</h3><div class="receipt">'+rows.map(([k,v])=>'<div><span>'+k+'</span><b>'+v+'</b></div>').join("")+'</div>'+
+  body=income+goals+'<h3>'+(!result?'经营记录':result.passed?'今天的目标达成了！':'今天提前打烊了')+'</h3><div class="receipt">'+rows.map(([k,v])=>'<div><span>'+k+'</span><b>'+v+'</b></div>').join("")+'</div>'+
    (result?.unlocked.length?'<div class="unlock"><b>营业进展</b><p>'+result.unlocked.map(esc).join('、')+'</p></div>':'')+
    (s.staminaRules.dayCost>0?'<p>体力 '+s.profile.energy+' / '+s.staminaRules.max+'</p>':'')+(s.staminaRules.dayCost>0 && s.profile.energy<s.staminaRules.max?'<button class="mini" data-act="energy">看广告回满体力</button>':'')+
-   '<button class="primary" data-act="'+(!result?'replay':result.passed?'next':'retry')+'">'+(!result?'从首日重新经营':result.passed?(s.level.day===s.finaleDay?'进入无尽经营':'准备下一营业日'):'重试本营业日')+' '+icon("arrow",16)+'</button>'
+   '<button class="primary" data-act="'+(!result?'replay':result.passed?'next':'retry')+'">'+(!result?'从首日重新经营':result.passed?'准备下一营业日':'重试本营业日')+' '+icon("arrow",16)+'</button>'
   if(result?.passed)body+='<button class="mini" data-act="restartDay">重新经营本日</button>'
   if(result)body+='<button class="mini" data-view="menu">菜单图鉴</button>'
  }

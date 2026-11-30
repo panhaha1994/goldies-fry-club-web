@@ -66,6 +66,7 @@ export function createRuntime(simulation,{readCheckpoint,writeCheckpoint,readShi
     getGameSnapshot:simulation.getGameSnapshot,
     getKitchenTiming:simulation.getKitchenTiming,
     getStockTray:simulation.getStockTray,
+    getPrepChoices:simulation.getPrepChoices,
     subscribeEvents:simulation.subscribeEvents,
     startGame:simulation.startGame,
     pauseGame:simulation.pauseGame,
@@ -91,13 +92,15 @@ export function createRuntime(simulation,{readCheckpoint,writeCheckpoint,readShi
       if((command?.type==="SendStock" || command?.type==="MoveIngredient") &&
          command.targetOrderId && command.targetOrderId!==command.orderId){
         const snapshot=simulation.getGameSnapshot()
+        if(snapshot.prepWork?.some(row=>row.id===command.orderId))
+          return {ok:false,error:"这格已有其他餐品，请放到当前备餐对应的工位。"}
         const ticket=(snapshot.workOrders??snapshot.orders).find(o=>o.id===command.orderId)
         if(ticket?.portions?.some(p=>p.id===command.targetOrderId))
           return {ok:false,error:"这格是同一张小票的另一份，请放到第 "+(ticket.itemIndex+1)+" 份的工位。"}
         return {ok:false,error:ticket?"这格属于另一张小票，请放到 #"+String(ticket.number).padStart(2,"0")+" 的工位。":"这张小票已离开柜台。"}
       }
       const result=simulation.dispatchCommand(command)
-      if(result.ok && (command.type==="SendStock" || command.type==="MoveIngredient" && command.to!=="pass"))sound?.effect()
+      if(result.ok && (command.type==="StartPrep" || command.type==="SendStock" || command.type==="MoveIngredient" && command.to!=="pass"))sound?.effect()
       if(result.ok && checkpointCommands.has(command.type))save()
       return result
     }

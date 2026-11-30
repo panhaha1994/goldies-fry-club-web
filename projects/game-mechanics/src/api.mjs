@@ -1,11 +1,11 @@
 export {createGame} from "./simulation.mjs"
 import {menu,tools,recipes,setMeal,additionalSetMeals,seasonedRecipes,seasonings} from "./data/kitchen.mjs"
-import {levels,customers,difficulty,economy,finale} from "./data/campaign.mjs"
+import {levels,customers,difficulty,economy,endlessFromDay} from "./data/campaign.mjs"
 import {validateConfig} from "./validation.mjs"
 import {copyData} from "./copy-data.mjs"
 import {businessDay} from "./domain/business-day.mjs"
 export {validateConfig}
-export function createSettings(input={version:2,menu,tools,recipes,setMeal,additionalSetMeals,seasonedRecipes,seasonings,levels,customers,difficulty,economy,finale}) {
+export function createSettings(input={version:2,menu,tools,recipes,setMeal,additionalSetMeals,seasonedRecipes,seasonings,levels,customers,difficulty,economy,endlessFromDay}) {
   validateConfig(input)
   const data=copyData(input)
   data.version=2

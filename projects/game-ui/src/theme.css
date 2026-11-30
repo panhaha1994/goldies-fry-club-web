@@ -33,3 +33,6 @@ dialog{border-radius:17px;border-top:6px solid var(--red);background:var(--paper
 .cardrow img,.dish{background:#ffedc8;border-radius:12px}
 button:focus-visible,input:focus-visible{outline:3px solid #115e66;outline-offset:3px}
 progress::-webkit-progress-value{background:#387d77}progress::-moz-progress-bar{background:#387d77}
+
+.prep-flavors{display:flex;flex-wrap:wrap;justify-content:flex-end;gap:.35rem}.prep-flavors .mini{min-height:44px}
+.tray-prep{grid-column:1/-1;min-height:44px}

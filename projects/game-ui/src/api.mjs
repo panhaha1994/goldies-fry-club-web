@@ -3,7 +3,7 @@ import {icon} from "./views/icons.mjs"
 import {sprite} from "./art/sprites.mjs"
 import {drawWindow} from "./art/window.mjs"
 import {counter} from "./views/counter.mjs"
-import {clock,mealOffers} from "./views/presenter.mjs"
+import {clock,esc,mealOffers} from "./views/presenter.mjs"
 import {dialogContent} from "./views/dialogs.mjs"
 import {installWorktop} from "./views/worktop.mjs"
 
@@ -13,9 +13,16 @@ export function mountGameUI(game) {
   const $=id=>document.getElementById(id)
   const dlg=$("dialog"),scene=$("window"),reduced=matchMedia("(prefers-reduced-motion: reduce)")
   let stockTicket=null,selected=null,view=null,resumeOnClose=false,dirty=true,snapshot
+  let prepDraft=null
   let menuPage="dishes",guestPage=0
   let depart=null,toastTimer,running=false
-  const line=installWorktop($("worktop"),({type,...payload})=>command(type,payload),notify,()=>game.getStockTray(stockTicket===selected?selected:null),options)
+  const line=installWorktop($("worktop"),({type,...payload})=>command(type,payload),notify,() => {
+   const tray=game.getStockTray(stockTicket===selected?selected:null)
+   if(!prepDraft)return tray
+   const {ingredientId,menuId,seasoningId,targetId,name}=prepDraft
+   return tray.filter(row=>row.id===ingredientId).map(row=>({...row,targetId,detail:"提前备餐 · "+name,
+    command:{type:"StartPrep",ingredientId,menuId,seasoningId}}))
+  },options,()=>{prepDraft=null})
   $("logo").src=sprite("hen")
   for(const [key,label,glyph] of [["play","营业台","shop"],["menu","菜单图鉴","menu"],["tools","工具升级","tool"]])
    document.querySelector('[data-view="'+key+'"]').innerHTML=icon(glyph,18)+label
@@ -25,7 +32,7 @@ export function mountGameUI(game) {
   dlg.setAttribute("aria-labelledby","dialogheading")
   function notify(msg){$("toast").textContent=msg;clearTimeout(toastTimer);toastTimer=setTimeout(()=>$("toast").textContent="",3100)}
   function order(s){
-   const rows=s.workOrders??s.orders
+   const rows=[...(s.workOrders??s.orders),...(s.prepWork??[])]
    return rows.find(x=>x.id===selected)||rows.find(x=>x.ticketId===selected?.split("~")[0])||rows[0]
   }
   function nav(){document.querySelectorAll("[data-view]").forEach(b=>b.classList.toggle("active",b.dataset.view===(view==="guests"?"menu":["menu","tools"].includes(view)?view:"play")))}
@@ -38,6 +45,10 @@ export function mountGameUI(game) {
    if(key==="guests" && view!=="guests")guestPage=0
    if(key==="menu" && view!=="menu" && view!=="guests")menuPage="dishes"
    view=key;$("dialogbody").innerHTML=dialogContent(key,game.getGameSnapshot(),message,selected,game.sound.levels(),menuPage,guestPage,game.localSlot)
+   if(key==="prep"){
+    $("prepchoices").innerHTML=game.getPrepChoices().map(row=>'<div class="cardrow"><b>'+esc(row.name)+'</b><div class="prep-flavors">'+
+     [{id:"",name:"原味"},...row.seasonings].map(f=>'<button class="mini" data-prep="'+esc(row.menuId)+'" data-flavor="'+esc(f.id)+'">'+esc(f.name)+'</button>').join("")+'</div></div>').join("")
+   }
    if(!dlg.open)dlg.showModal()
    if(key==="guests" && !dlg.contains(document.activeElement))dlg.querySelector("[data-close]")?.focus()
    nav()
@@ -70,7 +81,7 @@ export function mountGameUI(game) {
     }
     $("windowstate").innerHTML='<i></i>'+({ready:"STANDBY",open:"OPEN",paused:"PAUSED",summary:"CLOSED",gameover:"CLOSED",finished:"CLOSED"}[s.phase])
     if(attr && !dlg.open)document.querySelector('['+attr+'="'+CSS.escape(value)+'"]:not(:disabled)')?.focus({preventScroll:true})
-    line.render({...s,orders:s.workOrders??s.orders},o)
+    line.render({...s,orders:[...(s.workOrders??s.orders),...(s.prepWork??[])]},o)
     dirty=false
    }
    const remaining=clock(s.level.duration-live.now)
@@ -88,7 +99,7 @@ export function mountGameUI(game) {
     const percent=Math.ceil(meter.patience*100)+"%"
     if($("patiencetext").textContent!==percent)$("patiencetext").textContent=percent
    }
-   if(o?.job && $("jobbar"))$("jobbar").value=meter.progress
+   if(o?.job && meter && $("jobbar"))$("jobbar").value=meter.progress
    line.updateTiming(meter,o?.job)
    const elapsed=depart?performance.now()-depart.at:Infinity
    if(elapsed>1200)depart=null
@@ -96,6 +107,7 @@ export function mountGameUI(game) {
   }
   const unsubscribe=game.subscribeEvents(e=>{
    if(e.type!=="CookingProgressChanged")dirty=true
+   if(e.type==="PreparedFoodAdded")notify("备餐已打包，已放入成品柜。")
    if(e.type==="OrderCompleted"){notify("✓ 交付成功 +"+e.income+" 金币（小费 "+e.tip+"）"+(e.setMealReward?" · 套餐奖 +"+e.setMealReward:""))}
    if(e.type==="OrderFailed")notify((e.reason==="quality"?"品质未达到顾客要求":"顾客已离开")+" · 损耗 "+e.loss+" 金币")
    if(e.type==="CustomerLeft" && e.reason!=="closed")depart={...e,at:performance.now()}
@@ -103,6 +115,7 @@ export function mountGameUI(game) {
   })
   function command(type,p={}){
    const result=game.dispatchCommand({type,orderId:selected,...p})
+   if(result.ok && type==="StartPrep"){selected=stockTicket=result.prepId;prepDraft=null}
    if(result.ok && ["SelectMenuItem","MoveIngredient","SendStock"].includes(type))stockTicket=p.orderId??selected
    if(result.ok && (type==="SendStock"||type==="SelectSeasoning"))selected=p.orderId
    if(type==="CoatIngredient"||type==="SpreadSeasoning"){
@@ -122,7 +135,7 @@ export function mountGameUI(game) {
     pickup?.focus({preventScroll:true})
     if(matchMedia("(max-width:735px)").matches)$("worktop").scrollIntoView({block:"nearest"})
    }
-   return result.ok
+   return result.ok && type==="StartPrep"?result.prepId:result.ok
   }
   async function act(action){
    switch(action){
@@ -166,6 +179,7 @@ export function mountGameUI(game) {
    dirty=true;paint()
   }
   function selectTicket(id){
+   line.closeTray()
    if(stockTicket===id && selected===id)return
    stockTicket=id;selected=id;dirty=true;paint()
   }
@@ -192,6 +206,14 @@ export function mountGameUI(game) {
    const b=e.target.closest("button");if(!b)return
    game.sound.activate()
    const {act:action,view:panel,order:id,upgrade}=b.dataset
+   if(b.dataset.prep){
+    const row=game.getPrepChoices().find(v=>v.menuId===b.dataset.prep)
+    if(!row)return
+    hide();prepDraft={...row,seasoningId:b.dataset.flavor||null}
+    line.openTray();return
+   }
+   if(b.dataset.serve){command("ServePrepared",{orderId:b.dataset.serve});return}
+   if(b.dataset.work){hide();selectTicket(b.dataset.work);return}
    if(action)return act(action)
    if(b.hasAttribute("data-close"))return hide()
    if(b.dataset.pick){hide();return command("SelectMenuItem",{menuId:b.dataset.pick})}

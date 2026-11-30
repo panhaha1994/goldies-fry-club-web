@@ -18,6 +18,9 @@ function accepts(step,item) {
   return step?.move?.from==="stock" && step.move.prop===item.prop &&
     (step.command==="PrepareIngredient" || step.move.ingredientId===item.id)
 }
+export function firstIngredient(step) {
+  return ingredients.find(item=>accepts(step,item))
+}
 export function stockTray(s,c,activeId) {
   const tray=[]
   for(const item of ingredients){
@@ -25,13 +28,11 @@ export function stockTray(s,c,activeId) {
     const ownedDish=dishes.find(m=>canServeMenu(m,s.profile))
     if(item.hideUntilUsed && !ownedDish) continue
     const pending=s.orders.filter(o=>!o.job && accepts(stepFor(o,c),item))
-    const sameTicket=pending.length && pending.every(o=>(o.ticketId??o.id)===(pending[0].ticketId??pending[0].id))
-    const order=pending.find(o=>o.id===activeId)??(sameTicket?pending[0]:null)
+    const order=pending.find(o=>o.id===activeId)??pending.find(o=>!placementBlock(o,stepFor(o,c),s,c))??pending[0]
     const sample=ownedDish??dishes[0]
     const step=order?stepFor(order,c):c.recipes[sample?.recipe]?.find(step=>accepts(step,item))
     const tool=c.tools.find(t=>t.id===step?.toolId)?.name??""
-    const blocked=!ownedDish?"菜品尚未开放":s.phase==="ready"?"开始营业后可投料":!order && pending.length>1?
-      "先点选小票 "+pending.map(o=>"#"+String(o.number).padStart(2,"0")).join(" / ")+"，再取"+item.name:!order?"暂无对应小票":placementBlock(order,step,s,c)
+    const blocked=!ownedDish?"菜品尚未开放":s.phase==="ready"?"开始营业后可投料":!order?"暂无对应小票":placementBlock(order,step,s,c)
     tray.push({id:item.id,name:item.name,art:item.art,tool,targetId:step?.move?.to??step?.toolId??null,
       detail:blocked||("#"+order.number+" "+c.menu.find(m=>m.id===order.items[order.itemIndex]).name),
       command:blocked?null:{type:"SendStock",ingredientId:item.id,orderId:order.id,itemIndex:order.itemIndex,stepIndex:order.stepIndex}})

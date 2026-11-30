@@ -72,11 +72,7 @@ export function validateConfig(d) {
   check(d.customers.some(c=>!c.special && c.cleared===0 && starter.some(m=>m.price<=c.budget)),"初始顾客与菜单")
   for (const [id,f] of Object.entries(d.difficulty)) check(num(f.interval,1) && num(f.patience,1) && num(f.extraItemPatience??0) && integer(f.capacity,1) && integer(f.maxItems,1) && rate(f.comboChance) && rate(f.specialChance) && num(f.timeScale,0.01) && num(f.idealHold),id)
   d.levels.forEach((l,i)=>check(l.cleared===i && l.day===i+1 && d.difficulty[l.difficulty] && num(l.duration,1) && integer(l.targetOrders,1) && integer(l.visitors,l.targetOrders) && integer(l.targetRevenue,1) && integer(l.reward),l.id))
-  if(d.finale){
-    const f=d.finale
-    check(integer(f.day,d.levels.length+1) && typeof f.name==="string" && f.name &&
-      integer(f.targetOrders,1) && integer(f.visitors,f.targetOrders) && integer(f.targetRevenue,1),"收官挑战")
-  }
+  if(d.endlessFromDay!==undefined)check(integer(d.endlessFromDay,d.levels.length+1),"无尽经营起始日")
   const e=d.economy
   check(integer(e.firstUpgradePrice??0) && integer(e.setMealReward??0),"首次改造费用与套餐奖励")
   check(rate(e.tipRate) && integer(e.loss) && num(e.maxQuality,1) && num(e.minQuality,1) && e.maxQuality>=e.minQuality && num(e.lateDecayPerSec) && rate(e.speedWeight),"economy")

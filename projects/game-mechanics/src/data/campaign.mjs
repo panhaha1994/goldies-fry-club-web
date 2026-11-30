@@ -13,6 +13,6 @@ export const levels = [
   {id:"afternoon",name:"午后茶点档",cleared:3,day:4,duration:185000,visitors:12,targetOrders:8,targetRevenue:130,reward:65,difficulty:"afternoon"},
   {id:"dinner",name:"街坊聚餐夜",cleared:4,day:5,duration:205000,visitors:13,targetOrders:8,targetRevenue:140,reward:75,difficulty:"dinner"}
 ]
-export const finale = {day:20,name:"终章 · 街坊盛宴",visitors:16,targetOrders:10,targetRevenue:160}
+export const endlessFromDay = 21
 export const economy = {tipRate:0.28,loss:3,maxQuality:100,minQuality:50,lateDecayPerSec:3,speedWeight:0.42,
   firstUpgradePrice:235,setMealReward:10}
