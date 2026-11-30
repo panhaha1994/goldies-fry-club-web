@@ -23,6 +23,53 @@ export function createGame(settings,random=Math.random,{freeOpening=false}={}) {
   }
   const publish=events=>{ for(const e of events) for(const fn of listeners) fn(copyData(e)) }
   function initialize(saved) { reset(profileFor(saved,catalog)); publish([{type:"SessionChanged"}]); return getGameSnapshot() }
+  function exportShift() {
+    if(s.phase!=="paused")throw Error("请先暂停营业。")
+    const {profile,now,admitted,orders,stats,session}=s
+    return copyData({version:1,day:s.level.day,profile,openingProfile,now,admitted,orders,stats,session,
+      nextArrival:Number.isFinite(s.nextArrival)?s.nextArrival:null})
+  }
+  function restoreShift(slot) {
+    if(s.phase!=="ready")throw Error("请在开店前读取存档。")
+    const invalid=()=>{throw Error("本机营业存档无效。")}
+    const count=n=>Number.isSafeInteger(n) && n>=0
+    if(slot?.version!==1 || !slot.profile || !slot.openingProfile)invalid()
+    const profile=profileFor(slot.profile,catalog), opening=profileFor(slot.openingProfile,catalog)
+    const config=catalogForProfile(catalog,profile)
+    const {level,difficulty}=businessDay(config,profile.cleared+1)
+    const {now,admitted,session,nextArrival}=slot
+    if(slot.day!==level.day || opening.cleared!==profile.cleared || !Number.isFinite(now) || now<0 ||
+       !count(session) || !count(admitted) || admitted>level.visitors ||
+       !(admitted===level.visitors?nextArrival===null:Number.isFinite(nextArrival) && nextArrival>=now))invalid()
+    const orders=copyData(slot.orders), stats=copyData(slot.stats)
+    if(!Array.isArray(orders) || orders.length>difficulty.capacity || !stats ||
+       !["served","lost","revenue","tips","loss"].every(k=>count(stats[k])) || !count(stats.setMealRewards??0) ||
+       admitted!==stats.served+stats.lost+orders.length || new Set(orders.map(o=>o.id)).size!==orders.length)invalid()
+    for(const o of orders){
+      const customer=config.customers.find(row=>row.id===o.customer?.id)
+      if(!customer || !count(o.number) || o.number<1 || o.number>admitted || o.id!==session+"-"+level.id+"-"+o.number ||
+         !Array.isArray(o.items) || !o.items.length || !o.items.every(id=>config.menu.some(m=>m.id===id)) ||
+         (o.setMealId!=null && !config.setMeals.some(m=>m.id===o.setMealId)) ||
+         !Array.isArray(o.seasoningRequests) || o.seasoningRequests.length!==o.items.length ||
+         !o.seasoningRequests.every(r=>r===null || config.seasonings?.some(sp=>sp.id===r.id && sp.priceBonus===r.priceBonus)) ||
+         !Number.isFinite(o.quality) ||
+         !count(o.itemIndex) || o.itemIndex>o.items.length || !count(o.stepIndex) ||
+         (o.itemIndex===o.items.length?o.stepIndex!==0:o.stepIndex>=recipeFor(o,config).length) ||
+         !Number.isFinite(o.arrived) || o.arrived>now || !Number.isFinite(o.expires) || o.expires<=now)invalid()
+      if(o.job){
+        const j=o.job, coverage=j.coating??j.seasoning
+        if(!stepFor(o,config) || j.command!==stepFor(o,config).command ||
+           !Number.isFinite(j.start) || j.start>now || (j.end===null?
+           !coverage || !Array.isArray(coverage.distance) || coverage.distance.length!==4 ||
+           !coverage.distance.every(n=>Number.isFinite(n) && n>=0) || !Number.isFinite(coverage.required) || coverage.required<=0:
+           !Number.isFinite(j.end) || j.end<=now))invalid()
+      }
+      o.customer=customer
+    }
+    c=config; openingProfile=opening; seq=Math.max(seq,session)
+    s={phase:"paused",profile,level,difficulty,now,admitted,nextArrival:nextArrival??Infinity,orders,stats,result:null,session}
+    publish([{type:"SessionChanged"}])
+  }
   function change(fn) {
     const events=[],emit=(type,p={})=>events.push({type,...p})
     const error=fn(emit)
@@ -116,7 +163,7 @@ export function createGame(settings,random=Math.random,{freeOpening=false}={}) {
         reset(s.profile);emit("SessionChanged");return
       }
       if(cmd?.type==="UpgradeTool") return upgrade(s,c.tools.find(t=>t.id===cmd.toolId),emit,cmd.kind,c.economy)
-      if(cmd?.type==="UnlockTool") return buyTool(c.tools.find(t=>t.id===cmd.toolId),s,workshopOpen(s.phase),emit)
+      if(cmd?.type==="UnlockTool") return buyTool(c.tools.find(t=>t.id===cmd.toolId),s,workshopOpen(s.phase),emit,c)
       if(cmd?.type==="UnlockMenu") return buyMenu(cmd.menuId,c,s,workshopOpen(s.phase),emit)
       if(cmd?.type==="UnlockSeasoning") return buySeasoning(cmd.seasoningId,c,s,workshopOpen(s.phase),emit)
       if(s.phase!=="open") return "请先开始或继续营业。"
@@ -171,7 +218,7 @@ export function createGame(settings,random=Math.random,{freeOpening=false}={}) {
     }
     const tools=c.tools.map(t=>{
       const nextCost=upgradeCost(t,s.profile,"speed",c.economy),nextCapacityCost=upgradeCost(t,s.profile,"capacity",c.economy)
-      const offer=toolOffer(t,s,workshopOpen(s.phase))
+      const offer=toolOffer(t,s,workshopOpen(s.phase),c)
       const canShop=workshopOpen(s.phase) && offer.unlocked && s.profile.cleared>=t.upgradeCleared
       const rank=s.profile.upgrades[t.id]??0
       const speed=1+rank*t.efficiencyGain, faster=speed+t.efficiencyGain
@@ -192,7 +239,7 @@ export function createGame(settings,random=Math.random,{freeOpening=false}={}) {
       seasonings:(c.seasonings??[]).map(spice=>seasoningOffer(spice,c,s,workshopOpen(s.phase)))})
   }
   reset(profileFor(null,catalog))
-  return {initialize,startGame,getStockTray:activeId=>stockTray(s,c,activeId),pauseGame:()=>phase("open","paused"),resumeGame:()=>phase("paused","open"),restartGame,resetCampaign,creditRewardedVideo,
+  return {initialize,startGame,exportShift,restoreShift,getStockTray:activeId=>stockTray(s,c,activeId),pauseGame:()=>phase("open","paused"),resumeGame:()=>phase("paused","open"),restartGame,resetCampaign,creditRewardedVideo,
     advance,dispatchCommand,getGameSnapshot,getKitchenTiming,getPhase:()=>s.phase,getProfile:()=>copyData(s.profile),
     subscribeEvents(fn){listeners.add(fn);return ()=>listeners.delete(fn)}}
 }

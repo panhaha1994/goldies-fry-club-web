@@ -4,8 +4,11 @@ import {esc,mealOffers} from "./presenter.mjs"
 import {bottleArt,counterAsset} from "../art/worktop.mjs"
 import {equipmentLevel,workshopStations} from "../art/equipment-finishes.mjs"
 import {portraitIds} from "../art/neighbors.mjs"
+function workshopLabel(action,price){
+ return '<span>'+action+'</span>'+(price==null?'':'<span class="workshop-price">'+price+' 金币</span>')
+}
 const titles={guests:["GUEST BOOK","顾客图鉴"],pick:["SELECT DISH","选择制作餐品"],menu:["RECIPE BOOK","菜单图鉴"],tools:["WORKSHOP","工具升级"],help:["FIELD GUIDE","营业指南"],pause:["ON BREAK","营业暂停"],summary:["DAILY RECEIPT","今日结算"],replay:["NEW GAME","重新经营"]}
-export function dialogContent(view,s,message="",orderId=null,levels,menuPage="dishes",guestPage=0){
+export function dialogContent(view,s,message="",orderId=null,levels,menuPage="dishes",guestPage=0,localSlot=null){
  const [en,name]=view==="restartDay"?["RESTART DAY","重新经营第 "+s.level.day+" 天"]:view==="settings"?["SOUND","声音设置"]:titles[view]
  const symbol={guests:"menu",pick:"chef",menu:"menu",tools:"tool",help:"help",pause:"pause",summary:"ticket",replay:"reset",restartDay:"reset",settings:"sound"}[view]
  const title='<div class="dialogtitle"><div><small>'+en+'</small><h2 id="dialogheading">'+icon(symbol,25)+name+'</h2></div><button class="icon" data-close aria-label="关闭">'+icon("close")+'</button></div>'
@@ -15,7 +18,7 @@ export function dialogContent(view,s,message="",orderId=null,levels,menuPage="di
  if(view==="pick"){
   const o=s.orders.find(x=>x.id===orderId)
   const wanted=s.menu.find(m=>m.id===o?.items[o.itemIndex])
-  body='<p class="dialogcopy">小票要求 <b>'+esc(wanted?.name)+'</b></p>'+s.menu.filter(m=>m.unlocked).map(m=>'<div class="cardrow">'+art(m.art)+'<div><b>'+esc(m.name)+'</b><small>'+m.price+' 金币</small></div><button class="mini" data-pick="'+esc(m.id)+'">制作</button></div>').join("")
+  body='<p class="dialogcopy">小票要求 <b>'+esc(wanted?.name)+'</b></p>'+s.menu.filter(m=>m.unlocked && m.available!==false).map(m=>'<div class="cardrow">'+art(m.art)+'<div><b>'+esc(m.name)+'</b><small>'+m.price+' 金币</small></div><button class="mini" data-pick="'+esc(m.id)+'">制作</button></div>').join("")
  }
  if(view==="menu"){
   const sets=mealOffers(s),entries=menuPage==="dishes"?s.menu:menuPage==="meals"?sets:[]
@@ -29,7 +32,7 @@ export function dialogContent(view,s,message="",orderId=null,levels,menuPage="di
    const id=esc(m.id),name=esc(m.name)
    const state=m.unlocked?'<span class="menu-owned">'+(m.unlockCost===0 && !m.cleared?'初始供应':'已解锁')+'</span>':
     '<button type="button" class="mini" data-unlock-menu="'+id+'" aria-label="解锁'+name+'，'+m.unlockCost+'金币" aria-describedby="unlock-note-'+id+'" '+(m.canUnlock?'':'disabled')+'>解锁</button>'
-   const note=m.unlocked?'':m.unlockHint
+   const note=m.unlockHint
    return '<div class="cardrow menu-row" data-menu-id="'+id+'" tabindex="-1">'+art(menuPage==="meals"?m.id:m.art)+
     '<div><b>'+name+'</b><small>'+esc(m.category?m.category+' · ':'')+'售价 '+m.price+' 金币 · 解锁价 '+m.unlockCost+' 金币</small><small>'+
     esc(m.description??m.recipeSteps.map(x=>x.label).join(' → '))+'</small>'+
@@ -56,20 +59,20 @@ export function dialogContent(view,s,message="",orderId=null,levels,menuPage="di
    }).join("")+'<div class="album-nav"><button class="mini" data-guest-step="-1" '+(page===0?'disabled':'')+'>上一页</button><span role="status">第 '+(page+1)+' / '+pages+' 页</span><button class="mini" data-guest-step="1" '+(page===pages-1?'disabled':'')+'>下一页</button></div>'
  }
  if(view==="tools")body=s.tools.map(t=>{
-  const shortfall=price=>price>s.profile.coins?" · 还差 "+(price-s.profile.coins):""
   const gate=Math.max(t.cleared,t.upgradeCleared)
   const gateNote=s.profile.cleared<gate?'<small>完成第 '+gate+' 天可改造</small>':''
   const grade=equipmentLevel(t,s.profile)
   const picture=workshopStations.includes(t.id)?'<img class="pixel" alt="" src="'+counterAsset(t.id,grade)+'">':art(t.art)
   const card='<div class="cardrow" tabindex="-1" data-tool-id="'+esc(t.id)+'">'+picture+'<div><b>'+esc(t.name)+'</b>'
-  if(t.unlockCost && !t.unlocked)return card+'<small>'+esc(t.unlockHint)+'</small></div><button type="button" class="mini" data-buy-tool="'+esc(t.id)+'" '+(t.canUnlock?'':'disabled')+'>购入 · '+t.unlockCost+' 金币</button></div>'
+  if(t.unlockCost && !t.unlocked)return card+'<small>'+esc(t.unlockHint)+'</small></div><button type="button" class="mini" data-buy-tool="'+esc(t.id)+'" '+(t.canUnlock?'':'disabled')+'>'+workshopLabel('购入',t.unlockCost)+'</button></div>'
   const level=t.unlocked?'<small>设备等级 '+grade+' 级</small>':''
   return card+level+gateNote+'</div><section class="toolbuys">'+
-    '<button class="mini" data-upgrade="'+esc(t.id)+'" '+(t.canSpeedUp?'':'disabled')+'>'+ (t.nextCost===null?'提速已满':t.speedBenefit+' · '+t.nextCost+' 金币'+shortfall(t.nextCost))+'</button>'+
-    '<button class="mini" data-expand="'+esc(t.id)+'" '+(t.canExpand?'':'disabled')+'>'+ (t.nextCapacityCost===null?'容量已满':'容量 '+t.capacity+'→'+(t.capacity+1)+' · '+t.nextCapacityCost+' 金币'+shortfall(t.nextCapacityCost))+'</button></section></div>'
+    '<button class="mini" data-upgrade="'+esc(t.id)+'" '+(t.canSpeedUp?'':'disabled')+'>'+workshopLabel(t.nextCost==null?'提速已满':'提速',t.nextCost)+'</button>'+
+    '<button class="mini" data-expand="'+esc(t.id)+'" '+(t.canExpand?'':'disabled')+'>'+workshopLabel(t.nextCapacityCost==null?'容量已满':'加位 '+t.capacity+'→'+(t.capacity+1),t.nextCapacityCost)+'</button></section></div>'
  }).join("")
  if(view==="help")body='<div class="dialogcopy"><ol><li>开门接单，点开冷藏料盘，按住小票所需的原料拖到首道工位。做饮料时把空纸杯拖到饮品机，做冰淇淋时拖到冰淇淋机。</li><li>把生鸡拖到备料台，再按住鸡肉，在粉盘的四个区域来回裹粉。每完成一区就会出现勾号，四区裹匀后再把鸡肉拖进炸锅。生牛肉饼在备料台自动整形后即可下锅。炸好后把炸篮拖上沥油架，错过最佳起锅时间会降低品质。</li><li>沥油时炸锅可以接下一份。需要调味时，把食材从沥油架拖到香料台，有指定口味时先按小票选择香料瓶，再按住瓶子扫过四区。撒匀后按小票提示拼盒或入袋。做汉堡时，先将熟鸡排或熟牛肉饼放上拼盒台，再从冷藏料盘依次拖入面包片、生菜和番茄。最后把餐袋拖到取餐铃。</li><li>多单时点小票编号切换。开店前或结算后，可在菜单图鉴用结存金币解锁菜品和香料，也可以升级设备。</li></ol><p>用鼠标或手指按住并拖放。键盘用 Tab 聚焦食材，空格拿起，方向键挑选工位，回车放下。在粉盘或香料台按空格拿起鸡肉或香料瓶，用方向键移动，Esc 松手。</p></div>'
  if(view==="pause")body='<p class="dialogcopy">营业时钟、顾客耐心和厨房工位已暂停。</p><button class="primary" data-close>'+icon("play")+'继续营业</button><button class="mini" data-act="restartDay">重新经营本日</button>'
+ if(view==="pause" && localSlot)body+='<button class="mini" data-act="saveShift">'+(localSlot.day()?'更新本机存档':'保存到本机')+'</button><p>下次用同一浏览器打开，在开店前点「继续本机存档」。</p>'
  if(view==="summary"){
   const result=s.result
   const rows=result?[["交付 / 流失",s.stats.served+" / "+s.stats.lost],["损耗","−"+s.stats.loss],["达标奖励","+"+result.bonus],["结存金币",s.profile.coins]]:[["完成营业日",s.profile.cleared],["结存金币",s.profile.coins]]

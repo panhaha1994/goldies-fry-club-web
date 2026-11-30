@@ -5,10 +5,11 @@ import {createShopAudio} from "./shop-audio.mjs"
 
 export function mountBrowserGame(){
   let ui, startupNotice
-  const sound=createShopAudio({storage:localStorage,base:"projects/game-main/src/audio"})
+  const storage={getItem:key=>window.localStorage.getItem(key),setItem:(key,value)=>window.localStorage.setItem(key,value)}
+  const sound=createShopAudio({storage,base:"projects/game-main/src/audio"})
   const runtime=createRuntime(createGame(createSettings(),Math.random,{freeOpening:document.documentElement.dataset.freeOpening==="true"}),{
     sound,
-    ...browserCheckpoint(localStorage,document.documentElement.dataset.freeOpening==="true"),
+    ...browserCheckpoint(storage,document.documentElement.dataset.freeOpening==="true"),
     now:()=>performance.now(),
     onNotice(message){if(ui)ui.notify(message);else startupNotice=message}
   })

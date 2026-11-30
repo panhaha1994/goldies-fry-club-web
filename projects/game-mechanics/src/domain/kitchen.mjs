@@ -1,4 +1,4 @@
-import {ownsMenu} from "./menu-unlocks.mjs"
+import {canServeMenu} from "./menu-unlocks.mjs"
 import {ownsTool} from "./tool-unlocks.mjs"
 
 export function recipeFor(o,c) {
@@ -85,7 +85,7 @@ export function kitchen(cmd,o,s,c,emit,toolId=o.selectedTool) {
   if(!step) return "这张小票已备齐，可以交付。"
   if(o.job) return "工位正在制作，请稍候。"
   if(cmd.type==="SelectMenuItem") {
-    const menu=c.menu.find(m=>m.id===cmd.menuId && ownsMenu(m,s.profile))
+    const menu=c.menu.find(m=>m.id===cmd.menuId && canServeMenu(m,s.profile))
     if(!menu) return "这道餐品尚未开放。"
     if(menu.id!==o.items[o.itemIndex]) return "餐品与小票不符，请核对当前餐品。"
     o.selectedMenu=menu.id

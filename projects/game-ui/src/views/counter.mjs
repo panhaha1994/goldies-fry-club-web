@@ -18,7 +18,10 @@ export function counter(s,o) {
 }
 function milestone(s){
  const offers=[...s.menu,...mealOffers(s)]
- if(s.level.day<=s.finaleDay)return "菜单 "+offers.filter(m=>m.unlocked).length+"/"+offers.length+" · 第 "+s.finaleDay+" 天终章 · 今日目标 "+s.level.targetOrders+" 单 / "+s.level.targetRevenue+" 金币"
+ if(s.level.day<=s.finaleDay){
+  const day="第 "+s.level.day+" 天"+(s.level.day===s.finaleDay?"终章":"")
+  return "菜单 "+offers.filter(m=>m.unlocked).length+"/"+offers.length+" · "+day+" · 交付 "+s.level.targetOrders+" 单 / 营业额 "+s.level.targetRevenue+" 金币"
+ }
  const complete=s.tools.filter(t=>t.unlocked && t.nextCost===null && t.nextCapacityCost===null).length
  return "无尽经营 · "+(complete===s.tools.length?"全设备挑战完成":"全设备挑战 "+complete+"/"+s.tools.length+" 台满级")
 }

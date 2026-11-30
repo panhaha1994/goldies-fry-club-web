@@ -6,8 +6,10 @@ export function withSetMeals(c) {
   const paid=c.tools.filter(t=>t.unlockCost)
   const menu=c.menu.map(m=>{
     const steps=c.recipes[m.recipe]
-    const requiredToolIds=paid.filter(t=>steps.some(step=>step.toolId===t.id || step.move?.to===t.id || step.move?.from===t.id)).map(t=>t.id)
-    return requiredToolIds.length?{...m,requiredToolIds}:m
+    const machines=paid.filter(t=>steps.some(step=>step.toolId===t.id || step.move?.to===t.id || step.move?.from===t.id))
+    const requiredToolIds=machines.filter(t=>!t.afterMenu).map(t=>t.id)
+    const servingToolIds=machines.filter(t=>t.afterMenu).map(t=>t.id)
+    return {...m,...(requiredToolIds.length?{requiredToolIds}:{}),...(servingToolIds.length?{servingToolIds}:{})}
   })
   const setMeals=configuredSetMeals(c).map(meal=>{
     const members=meal.items.map(id=>c.menu.find(m=>m.id===id))
@@ -28,6 +30,10 @@ export function missingMember(meal,c,profile) {
   return meal.items.map(id=>c.menu.find(m=>m.id===id)).find(m=>!ownsMenu(m,profile))
 }
 
+export function canServeMenu(row,profile){
+  return ownsMenu(row,profile) && (!row.servingToolIds || row.servingToolIds.every(id=>profile.purchasedToolIds.includes(id)))
+}
+
 export function menuOffer(row,c,s,shopOpen) {
   const {profile}=s, unlockCost=row.unlockCost??0
   const missing=c.setMeals.includes(row) && missingMember(row,c,profile)
@@ -41,7 +47,10 @@ export function menuOffer(row,c,s,shopOpen) {
     else if(!shopOpen) unlockHint="请在营业前或结算后解锁"
     else if(profile.coins<unlockCost) unlockHint="还差 "+(unlockCost-profile.coins)+" 金币"
   }
-  return {...row,unlockCost,unlocked,canUnlock:!unlocked && !unlockHint,unlockHint}
+  const awaitingTool=unlocked && (row.items??[row.id]).map(id=>c.menu.find(m=>m.id===id))
+    .flatMap(m=>m.servingToolIds??[]).find(id=>!profile.purchasedToolIds.includes(id))
+  if(awaitingTool)unlockHint="购入"+c.tools.find(t=>t.id===awaitingTool).name+"后供应"
+  return {...row,unlockCost,unlocked,available:unlocked && !awaitingTool,canUnlock:!unlocked && !unlockHint,unlockHint}
 }
 
 export function buyMenu(menuId,c,s,shopOpen,emit) {

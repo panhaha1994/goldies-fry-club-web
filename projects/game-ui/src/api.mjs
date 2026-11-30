@@ -34,7 +34,7 @@ export function mountGameUI(game) {
    }
    if(key==="guests" && view!=="guests")guestPage=0
    if(key==="menu" && view!=="menu" && view!=="guests")menuPage="dishes"
-   view=key;$("dialogbody").innerHTML=dialogContent(key,game.getGameSnapshot(),message,selected,game.sound.levels(),menuPage,guestPage)
+   view=key;$("dialogbody").innerHTML=dialogContent(key,game.getGameSnapshot(),message,selected,game.sound.levels(),menuPage,guestPage,game.localSlot)
    if(!dlg.open)dlg.showModal()
    if(key==="guests" && !dlg.contains(document.activeElement))dlg.querySelector("[data-close]")?.focus()
    nav()
@@ -57,6 +57,13 @@ export function mountGameUI(game) {
     const focused=document.activeElement,attr=["data-act","data-station","data-order"].find(a=>focused?.hasAttribute(a)),value=attr&&focused.getAttribute(attr)
     const v=counter(s,o)
     for(const key of ["day","status","metrics","ticket"])$(key).innerHTML=v[key]
+    const savedDay=s.phase==="ready" && game.localSlot?.day()
+    if(savedDay){
+     const load=document.createElement("button")
+     load.className="mini";load.dataset.act="loadShift"
+     load.textContent="继续本机存档 · 第 "+savedDay+" 天"
+     $("ticket").append(load)
+    }
     $("windowstate").innerHTML='<i></i>'+({ready:"STANDBY",open:"OPEN",paused:"PAUSED",summary:"CLOSED",gameover:"CLOSED",finished:"CLOSED"}[s.phase])
     if(attr && !dlg.open)document.querySelector('['+attr+'="'+CSS.escape(value)+'"]:not(:disabled)')?.focus({preventScroll:true})
     line.render(s,o)
@@ -115,6 +122,18 @@ export function mountGameUI(game) {
   }
   async function act(action){
    switch(action){
+    case "saveShift":{
+     const r=game.localSlot.save()
+     show("pause",r.ok?"已保存到本机，可关闭网页。":r.error)
+     break
+    }
+    case "loadShift":{
+     const r=game.localSlot.load()
+     if(!r.ok){notify(r.error);break}
+     show("pause","已恢复本机存档。")
+     resumeOnClose=true
+     break
+    }
     case "start": {depart=null;const r=game.startGame();if(!r.ok)notify(r.error);break}
     case "energy": {
      const r=await game.watchEnergyAd(),message=r.ok?"体力 +"+r.amount:r.error
@@ -126,7 +145,7 @@ export function mountGameUI(game) {
     case "summary":show("summary");break
     case "dish": {
      const s=game.getGameSnapshot(),o=order(s)
-     if(s.menu.filter(m=>m.unlocked).length>1)show("pick")
+     if(s.menu.filter(m=>m.unlocked && m.available!==false).length>1)show("pick")
      else if(o)command("SelectMenuItem",{menuId:o.items[o.itemIndex]})
      break
     }

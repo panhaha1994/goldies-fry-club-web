@@ -1,5 +1,5 @@
 import {stepFor,placementBlock} from "./kitchen.mjs"
-import {ownsMenu} from "./menu-unlocks.mjs"
+import {canServeMenu} from "./menu-unlocks.mjs"
 
 const ingredients = [
   {id:"leg",name:"鸡腿",art:"raw",prop:"raw"},
@@ -22,7 +22,7 @@ export function stockTray(s,c,activeId) {
   const tray=[]
   for(const item of ingredients){
     const dishes=c.menu.filter(m=>c.recipes[m.recipe].some(step=>accepts(step,item)))
-    const ownedDish=dishes.find(m=>ownsMenu(m,s.profile))
+    const ownedDish=dishes.find(m=>canServeMenu(m,s.profile))
     if(item.hideUntilUsed && !ownedDish) continue
     const pending=s.orders.filter(o=>!o.job && accepts(stepFor(o,c),item))
     const order=pending.find(o=>o.id===activeId)??(pending.length===1?pending[0]:null)

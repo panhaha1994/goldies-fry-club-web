@@ -1,21 +1,26 @@
+import {ownsMenu} from "./menu-unlocks.mjs"
+
 export function ownsTool(tool,profile) {
   return profile.cleared>=tool.cleared && (!tool.unlockCost || profile.purchasedToolIds.includes(tool.id))
 }
 
-export function toolOffer(tool,s,shopOpen) {
+export function toolOffer(tool,s,shopOpen,c) {
   const unlocked=ownsTool(tool,s.profile),unlockCost=tool.unlockCost??0
   let unlockHint=""
   if(!unlocked){
-    if(s.profile.cleared<tool.cleared)unlockHint="完成第 "+tool.cleared+" 天后开放"
+    if(tool.afterMenu && !c.menu.some(m=>m.servingToolIds?.includes(tool.id) && ownsMenu(m,s.profile)))
+      unlockHint="先解锁任一饮品菜谱"
+    else if(s.profile.cleared<tool.cleared)unlockHint="完成第 "+tool.cleared+" 天后开放"
     else if(!shopOpen)unlockHint="请在营业前或结算后购买"
     else if(s.profile.coins<unlockCost)unlockHint="还差 "+(unlockCost-s.profile.coins)+" 金币"
   }
-  return {unlocked,unlockCost,canUnlock:!unlocked && unlockCost>0 && !unlockHint,unlockHint}
+  const canUnlock=!unlocked && unlockCost>0 && !unlockHint
+  return {unlocked,unlockCost,canUnlock,unlockHint:canUnlock && tool.afterMenu?"饮品菜谱已解锁，可购机":unlockHint}
 }
 
-export function buyTool(tool,s,shopOpen,emit) {
+export function buyTool(tool,s,shopOpen,emit,c) {
   if(!tool?.unlockCost)return "这台设备无需购买。"
-  const offer=toolOffer(tool,s,shopOpen)
+  const offer=toolOffer(tool,s,shopOpen,c)
   if(offer.unlocked)return "已拥有"+tool.name+"。"
   if(!offer.canUnlock)return offer.unlockHint
   s.profile.coins-=tool.unlockCost
@@ -32,5 +37,15 @@ export function restoreToolPurchases(saved,c) {
   if(!Array.isArray(ids) || new Set(ids).size!==ids.length ||
     ids.some(id=>!c.tools.some(t=>t.id===id && t.unlockCost && t.cleared<=saved.cleared)) ||
     required.some(id=>!ids.includes(id)))throw Error("设备购买存档无效")
-  return [...ids]
+  const restored=[...ids]
+  // Earlier shops received the drink dispenser automatically on reaching its opening day.
+  if(saved.equipmentShopVersion===undefined){
+    for(const tool of c.tools.filter(t=>t.afterMenu && t.cleared<=saved.cleared)){
+      const used=ownedMenu.some(m=>m.servingToolIds?.includes(tool.id)) ||
+        saved.upgrades?.[tool.id]>0 || saved.capacityUpgrades?.[tool.id]>0 ||
+        (saved.purchasedMenuIds===undefined && c.menu.some(m=>m.servingToolIds?.includes(tool.id) && m.cleared<=saved.cleared && m.legacyAutoUnlock!==false))
+      if(used && !restored.includes(tool.id))restored.push(tool.id)
+    }
+  }
+  return restored
 }

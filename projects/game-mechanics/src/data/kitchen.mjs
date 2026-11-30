@@ -92,7 +92,7 @@ export const tools = [
   tool("fryer","黄金炸锅","fryer","油炸 · 沥油",2200,0),
   tool("bag","打包台","bag","装袋 · 封口",550,0),
   tool("shaker","香料台","shaker","拖动香料瓶 · 撒匀椒盐",850,1),
-  tool("tap","饮品机","tap","加冰 · 接饮",1100,3),
+  {...tool("tap","饮品机","tap","加冰 · 接饮",1100,3),unlockCost:140,afterMenu:true},
   tool("bench","拼盒台","bench","搭配 · 组装",1100,4),
   {...tool("iceCreamMachine","冰淇淋机","iceCreamMachine","挤入香草软冰",1100,3),unlockCost:140}
 ]

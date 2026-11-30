@@ -1,4 +1,4 @@
-import {ownsMenu,missingMember} from "./menu-unlocks.mjs"
+import {ownsMenu,canServeMenu} from "./menu-unlocks.mjs"
 import {requestSeasonings} from "./seasonings.mjs"
 import {menuPrice} from "./economy.mjs"
 const pick=(rows,random)=>rows[Math.min(rows.length-1,Math.floor(random()*rows.length))]
@@ -18,12 +18,12 @@ function pickFood(offers,customer,random) {
   return offers[offers.length-1]
 }
 export function arrive(s, catalog, random, emit) {
-  const owned=catalog.menu.filter(m=>ownsMenu(m,s.profile))
+  const owned=catalog.menu.filter(m=>canServeMenu(m,s.profile))
   const people=catalog.customers.filter(c=>c.cleared<=s.profile.cleared && owned.some(m=>m.price<=c.budget))
   const specials=people.filter(c=>c.special)
   const pool=specials.length && random()<s.difficulty.specialChance ? specials : people.filter(c=>!c.special)
   const customer=pick(pool,random), items=[]
-  const prepared=catalog.setMeals.filter(m=>m.cleared<=s.profile.cleared && !missingMember(m,catalog,s.profile))
+  const prepared=catalog.setMeals.filter(m=>m.cleared<=s.profile.cleared && m.items.every(id=>owned.some(dish=>dish.id===id)))
   const offers=prepared.filter(m=>ownsMenu(m,s.profile) && m.price<=customer.budget && m.items.length<=s.difficulty.maxItems)
   const meal=offers.length>1?pickFood(offers,customer,random):offers[0]
   const orderedSet=meal && random()<meal.chance

@@ -4,15 +4,36 @@ export function browserCheckpoint(storage,preview){
   const key=preview?checkpointKey+".preview":checkpointKey
   return {
     readCheckpoint:()=>storage.getItem(key)??(preview?storage.getItem(checkpointKey):null),
-    writeCheckpoint:value=>storage.setItem(key,value)
+    writeCheckpoint:value=>storage.setItem(key,value),
+    readShift:()=>storage.getItem(key+".shift"),
+    writeShift:value=>storage.setItem(key+".shift",value)
   }
 }
 const checkpointCommands = new Set(["UpgradeTool","UnlockTool","UnlockMenu","UnlockSeasoning","RestartDay"])
 
-export function createRuntime(simulation,{readCheckpoint,writeCheckpoint,now,onNotice=()=>{},watchRewardedVideo,sound}){
+export function createRuntime(simulation,{readCheckpoint,writeCheckpoint,readShift,writeShift,now,onNotice=()=>{},watchRewardedVideo,sound}){
   let previous=now(), writeFailed=false, running=false
   let watching=false,disposed=false
   const getPhase=()=>simulation.getPhase?.()??simulation.getGameSnapshot().phase
+  const localSlot=readShift && writeShift ? {
+    day(){
+      try{return JSON.parse(readShift()??"null")?.day??null}catch{return null}
+    },
+    save(){
+      try{
+        writeShift(JSON.stringify(simulation.exportShift()))
+        return {ok:true}
+      }catch{return {ok:false,error:"未能保存，请检查浏览器的站点存储权限或剩余空间。"}}
+    },
+    load(){
+      try{
+        const data=readShift()
+        if(!data)return {ok:false,error:"这台设备还没有手动存档。"}
+        simulation.restoreShift(JSON.parse(data))
+        return {ok:true}
+      }catch{return {ok:false,error:"无法读取本机营业存档，当前进度已保留。"}}
+    }
+  } : null
   function save(){
     try{
       writeCheckpoint(JSON.stringify(simulation.getProfile?.()??simulation.getGameSnapshot().profile))
@@ -40,7 +61,7 @@ export function createRuntime(simulation,{readCheckpoint,writeCheckpoint,now,onN
     if(event.type==="EnergyChanged" || event.type==="CustomerDiscovered")save()
   })
   const game=Object.freeze({
-    sound,
+    sound,localSlot,
     getPhase,
     getGameSnapshot:simulation.getGameSnapshot,
     getKitchenTiming:simulation.getKitchenTiming,

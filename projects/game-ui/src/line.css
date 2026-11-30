@@ -58,8 +58,10 @@
 #equipment{grid-template-columns:repeat(3,minmax(0,1fr))}.bay{min-height:110px;padding:10px 0 9px}.devices{height:78px}.plaque{font-size:13px;padding:0 5px}
 #piece{width:52px;height:52px}.pageheading{margin:14px 0 12px}#metrics{margin-bottom:12px}
 }
-.toolbuys{display:flex;gap:6px}
-@media(max-width:480px){.toolbuys{flex-direction:column}}
+.toolbuys{display:grid;grid-template-columns:repeat(2,minmax(95px,1fr));gap:6px}
+.cardrow[data-tool-id] .mini{display:grid;align-content:center;gap:2px;min-height:54px;padding:5px 8px;font-size:18px;font-weight:bold;line-height:1.2;white-space:nowrap}
+.workshop-price{font-size:17px;font-variant-numeric:tabular-nums}
+@media(max-width:480px){.cardrow[data-tool-id]{flex-wrap:wrap}.toolbuys{width:100%}}
 
 .target-ticket{outline:3px dashed #28675f;outline-offset:-3px;border-radius:7px}.target-ticket::after{content:"↓ 本单";position:absolute;right:0;bottom:0;background:#24584b;color:white;font:bold 11px/1.3 system-ui}
 .stockgrid:not([hidden]){grid-template-columns:repeat(auto-fit,minmax(min(90px,100%),1fr))}

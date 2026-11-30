@@ -23,22 +23,20 @@ export function createCocosHost(simulation, platform) {
   let disposed = false
   let counter, startupNotice
   const placement=createVideoPlacement(wechat,rewardedVideoUnits[platform.adTarget??"minigame"])
-  const sound=createShopAudio({wechat,storage:wechat?null:platform.webStorage})
-  const web=!wechat && browserCheckpoint(platform.webStorage,platform.freeOpening)
+  const storage=!wechat && {getItem:key=>platform.webStorage.getItem(key),setItem:(key,value)=>platform.webStorage.setItem(key,value)}
+  const sound=createShopAudio({wechat,storage})
   const runtime = createRuntime(simulation, {
     sound,
     watchRewardedVideo: placement?.watch,
     now: () => milliseconds,
-    readCheckpoint() {
-      if (!wechat) return web.readCheckpoint()
+    ...(wechat ? {readCheckpoint() {
       const saved = wechat.getStorageSync(checkpointKey)
       if (saved == null || saved === "") return null
       return typeof saved === "string" ? saved : JSON.stringify(saved)
     },
     writeCheckpoint(value) {
-      if (wechat) wechat.setStorageSync(checkpointKey, value)
-      else web.writeCheckpoint(value)
-    },
+      wechat.setStorageSync(checkpointKey, value)
+    }} : browserCheckpoint(storage,platform.freeOpening)),
     onNotice(message) {
       if (counter) counter.notify(message)
       else startupNotice = message
