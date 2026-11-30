@@ -1,9 +1,13 @@
+import {ownsTool} from "./tool-unlocks.mjs"
+
 export function seasoningOffer(spice,c,s,shopOpen) {
-  const cleared=c.tools.find(tool=>tool.id==="shaker").cleared
+  const shaker=c.tools.find(tool=>tool.id==="shaker")
+  const cleared=shaker.cleared
   const unlocked=s.profile.purchasedSeasoningIds.includes(spice.id)
   let unlockHint=""
   if(!unlocked) {
     if(s.profile.cleared<cleared) unlockHint="完成第 "+cleared+" 天后开放香料台"
+    else if(!ownsTool(shaker,s.profile)) unlockHint="先解锁"+shaker.name
     else if(!shopOpen) unlockHint="请在营业前或结算后解锁"
     else if(s.profile.coins<spice.unlockCost) unlockHint="还差 "+(spice.unlockCost-s.profile.coins)+" 金币"
   }
@@ -25,7 +29,7 @@ export function restoreSeasonings(saved,c) {
   const ids=saved.purchasedSeasoningIds===undefined?[]:saved.purchasedSeasoningIds
   if(!Array.isArray(ids) || new Set(ids).size!==ids.length ||
      ids.some(id=>!c.seasonings?.some(spice=>spice.id===id)) ||
-     (ids.length && saved.cleared<c.tools.find(t=>t.id==="shaker").cleared))
+     (ids.length && !ownsTool(c.tools.find(t=>t.id==="shaker"),saved)))
     throw Error("香料存档无效")
   return [...ids]
 }

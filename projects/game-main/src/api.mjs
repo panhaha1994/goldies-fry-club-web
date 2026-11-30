@@ -90,7 +90,10 @@ export function createRuntime(simulation,{readCheckpoint,writeCheckpoint,readShi
     dispatchCommand(command){
       if((command?.type==="SendStock" || command?.type==="MoveIngredient") &&
          command.targetOrderId && command.targetOrderId!==command.orderId){
-        const ticket=simulation.getGameSnapshot().orders.find(o=>o.id===command.orderId)
+        const snapshot=simulation.getGameSnapshot()
+        const ticket=(snapshot.workOrders??snapshot.orders).find(o=>o.id===command.orderId)
+        if(ticket?.portions?.some(p=>p.id===command.targetOrderId))
+          return {ok:false,error:"这格是同一张小票的另一份，请放到第 "+(ticket.itemIndex+1)+" 份的工位。"}
         return {ok:false,error:ticket?"这格属于另一张小票，请放到 #"+String(ticket.number).padStart(2,"0")+" 的工位。":"这张小票已离开柜台。"}
       }
       const result=simulation.dispatchCommand(command)

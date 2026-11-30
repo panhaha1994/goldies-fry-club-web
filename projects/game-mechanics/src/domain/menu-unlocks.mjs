@@ -7,8 +7,8 @@ export function withSetMeals(c) {
   const menu=c.menu.map(m=>{
     const steps=c.recipes[m.recipe]
     const machines=paid.filter(t=>steps.some(step=>step.toolId===t.id || step.move?.to===t.id || step.move?.from===t.id))
-    const requiredToolIds=machines.filter(t=>!t.afterMenu).map(t=>t.id)
-    const servingToolIds=machines.filter(t=>t.afterMenu).map(t=>t.id)
+    const requiredToolIds=machines.filter(t=>!t.afterMenu && !t.recipeBeforeTool).map(t=>t.id)
+    const servingToolIds=machines.filter(t=>t.afterMenu || t.recipeBeforeTool).map(t=>t.id)
     return {...m,...(requiredToolIds.length?{requiredToolIds}:{}),...(servingToolIds.length?{servingToolIds}:{})}
   })
   const setMeals=configuredSetMeals(c).map(meal=>{

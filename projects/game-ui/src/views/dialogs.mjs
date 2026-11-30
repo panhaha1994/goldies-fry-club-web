@@ -16,7 +16,7 @@ export function dialogContent(view,s,message="",orderId=null,levels,menuPage="di
  if(view==="settings")body=[["music","背景音乐"],["effects","操作音效"]].map(([key,label])=>
   '<label class="cardrow"><b>'+label+'</b><input type="range" aria-label="'+label+'" min="0" max="100" step="10" data-volume="'+key+'" value="'+levels[key]+'"><output id="volume-'+key+'">'+levels[key]+'%</output></label>').join("")+'<p>音量调至 0 即可静音</p>'
  if(view==="pick"){
-  const o=s.orders.find(x=>x.id===orderId)
+  const o=(s.workOrders??s.orders).find(x=>x.id===orderId)
   const wanted=s.menu.find(m=>m.id===o?.items[o.itemIndex])
   body='<p class="dialogcopy">小票要求 <b>'+esc(wanted?.name)+'</b></p>'+s.menu.filter(m=>m.unlocked && m.available!==false).map(m=>'<div class="cardrow">'+art(m.art)+'<div><b>'+esc(m.name)+'</b><small>'+m.price+' 金币</small></div><button class="mini" data-pick="'+esc(m.id)+'">制作</button></div>').join("")
  }

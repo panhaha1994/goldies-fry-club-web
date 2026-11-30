@@ -12,8 +12,10 @@ export function sale(o,s,c) {
 }
 export function removeOrder(s,o,reason,emit) {
   s.orders=s.orders.filter(row=>row!==o)
-  const toolId=o.job?.toolId || o.hold?.toolId || o.restingTool
-  if(toolId) emit("ToolStateChanged",{toolId})
+  for(const part of o.portions??[o]){
+    const toolId=part.job?.toolId || part.hold?.toolId || part.restingTool
+    if(toolId) emit("ToolStateChanged",{toolId})
+  }
   emit("CustomerLeft",{orderId:o.id,name:o.customer.name,art:o.customer.art,reason})
 }
 export function failOrder(s,o,c,reason,emit) {

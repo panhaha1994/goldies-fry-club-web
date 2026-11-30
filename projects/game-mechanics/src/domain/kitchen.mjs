@@ -2,6 +2,7 @@ import {canServeMenu} from "./menu-unlocks.mjs"
 import {ownsTool} from "./tool-unlocks.mjs"
 
 export function recipeFor(o,c) {
+  if(o.packed)return []
   const recipe=c.menu.find(m=>m.id===o.items[o.itemIndex])?.recipe
   if(!recipe)return []
   const request=o.seasoningRequests?.[o.itemIndex]
@@ -65,7 +66,9 @@ export function pickupWindow(o,s,c){
 export function finishStep(o,c) {
   o.stepIndex++
   if(o.stepIndex>=recipeFor(o,c).length) {
-    o.itemIndex++; o.stepIndex=0; o.selectedMenu=null
+    if(o.ticketId)o.packed=true
+    else o.itemIndex++
+    o.stepIndex=0; o.selectedMenu=null
   }
   o.selectedTool=null
 }

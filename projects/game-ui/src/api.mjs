@@ -24,7 +24,10 @@ export function mountGameUI(game) {
   $("windowname").innerHTML=icon("shop",18)+"街角取餐窗"
   dlg.setAttribute("aria-labelledby","dialogheading")
   function notify(msg){$("toast").textContent=msg;clearTimeout(toastTimer);toastTimer=setTimeout(()=>$("toast").textContent="",3100)}
-  function order(s){return s.orders.find(x=>x.id===selected)||s.orders[0]}
+  function order(s){
+   const rows=s.workOrders??s.orders
+   return rows.find(x=>x.id===selected)||rows.find(x=>x.ticketId===selected?.split("~")[0])||rows[0]
+  }
   function nav(){document.querySelectorAll("[data-view]").forEach(b=>b.classList.toggle("active",b.dataset.view===(view==="guests"?"menu":["menu","tools"].includes(view)?view:"play")))}
   function show(key,message=""){
    line.closeTray()
@@ -52,9 +55,10 @@ export function mountGameUI(game) {
    const s=snapshot,o=order(s)
    const live=dirty?{now:s.now,order:o}:game.getKitchenTiming(o?.id)
    running=s.phase==="open"
+   if(stockTicket===selected && o && o.ticketId===selected?.split("~")[0])stockTicket=o.id
    selected=o?.id??null
    if(dirty){
-    const focused=document.activeElement,attr=["data-act","data-station","data-order"].find(a=>focused?.hasAttribute(a)),value=attr&&focused.getAttribute(attr)
+    const focused=document.activeElement,attr=["data-act","data-station","data-order","data-portion"].find(a=>focused?.hasAttribute(a)),value=attr&&focused.getAttribute(attr)
     const v=counter(s,o)
     for(const key of ["day","status","metrics","ticket"])$(key).innerHTML=v[key]
     const savedDay=s.phase==="ready" && game.localSlot?.day()
@@ -66,7 +70,7 @@ export function mountGameUI(game) {
     }
     $("windowstate").innerHTML='<i></i>'+({ready:"STANDBY",open:"OPEN",paused:"PAUSED",summary:"CLOSED",gameover:"CLOSED",finished:"CLOSED"}[s.phase])
     if(attr && !dlg.open)document.querySelector('['+attr+'="'+CSS.escape(value)+'"]:not(:disabled)')?.focus({preventScroll:true})
-    line.render(s,o)
+    line.render({...s,orders:s.workOrders??s.orders},o)
     dirty=false
    }
    const remaining=clock(s.level.duration-live.now)
@@ -75,7 +79,7 @@ export function mountGameUI(game) {
     const urgent=(ticket.expires-live.now)/(ticket.expires-ticket.arrived)<=.2
     const chip=$("ticket").querySelector('[data-order="'+CSS.escape(ticket.id)+'"] .urgent-label')
     if(chip && chip.hidden===urgent)chip.hidden=!urgent
-    const current=ticket.id===selected && $("ticket-urgent")
+    const current=ticket.id===(o?.ticketId??selected) && $("ticket-urgent")
     if(current && current.hidden===urgent)current.hidden=!urgent
    }
    const meter=live.order
@@ -88,7 +92,7 @@ export function mountGameUI(game) {
    line.updateTiming(meter,o?.job)
    const elapsed=depart?performance.now()-depart.at:Infinity
    if(elapsed>1200)depart=null
-   drawWindow(scene,s.orders,selected,depart?{...depart,travel:reduced.matches?0:elapsed/1200}:null,s.phase,live.now,reduced.matches)
+   drawWindow(scene,s.orders,o?.ticketId??selected,depart?{...depart,travel:reduced.matches?0:elapsed/1200}:null,s.phase,live.now,reduced.matches)
   }
   const unsubscribe=game.subscribeEvents(e=>{
    if(e.type!=="CookingProgressChanged")dirty=true
@@ -167,9 +171,13 @@ export function mountGameUI(game) {
   }
   // A touch immediately after a drag can end without a compatibility click.
   let ticketTouch=null
+  function ticketAt(element){
+   const b=element?.closest("button[data-order],button[data-portion]")
+   return !b?.disabled && (b?.dataset.portion??b?.dataset.order)
+  }
   $("ticket").addEventListener("pointerdown",e=>{
    if(e.pointerType!=="touch" || !e.isPrimary)return
-   const id=e.target.closest("[data-order]")?.dataset.order
+   const id=ticketAt(e.target)
    ticketTouch=id?{pointer:e.pointerId,id,x:e.clientX,y:e.clientY}:null
   },options)
   $("ticket").addEventListener("pointercancel",()=>{ticketTouch=null},options)
@@ -178,7 +186,7 @@ export function mountGameUI(game) {
    if(!tap || tap.pointer!==e.pointerId)return
    ticketTouch=null
    if(Math.hypot(e.clientX-tap.x,e.clientY-tap.y)<10 &&
-      document.elementFromPoint(e.clientX,e.clientY)?.closest("[data-order]")?.dataset.order===tap.id)selectTicket(tap.id)
+      ticketAt(document.elementFromPoint(e.clientX,e.clientY))===tap.id)selectTicket(tap.id)
   },options)
   document.addEventListener("click",e=>{
    const b=e.target.closest("button");if(!b)return
@@ -215,7 +223,7 @@ export function mountGameUI(game) {
     return
    }
    if(panel)return panel==="play"?hide():show(panel)
-   if(id){selectTicket(id);return}
+   if(id || b.dataset.portion){selectTicket(b.dataset.portion??id);return}
    if(b.dataset.buyTool && view==="tools"){
     const toolId=b.dataset.buyTool
     if(command("UnlockTool",{toolId})){

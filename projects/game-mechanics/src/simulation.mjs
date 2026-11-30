@@ -9,6 +9,7 @@ import {sale,failOrder,removeOrder} from "./domain/economy.mjs"
 import {profileFor,catalogForProfile,settle,upgrade,upgradeCost,workshopOpen,staminaRules as standardStamina} from "./domain/progression.mjs"
 import {businessDay} from "./domain/business-day.mjs"
 import {copyData} from "./copy-data.mjs"
+import {preparePortions,saveTicket,remainingWork,currentWork} from "./domain/portions.mjs"
 
 export function createGame(settings,random=Math.random,{freeOpening=false}={}) {
   const staminaRules=freeOpening?{...standardStamina,dayCost:0}:standardStamina
@@ -26,14 +27,14 @@ export function createGame(settings,random=Math.random,{freeOpening=false}={}) {
   function exportShift() {
     if(s.phase!=="paused")throw Error("请先暂停营业。")
     const {profile,now,admitted,orders,stats,session}=s
-    return copyData({version:1,day:s.level.day,profile,openingProfile,now,admitted,orders,stats,session,
+    return copyData({version:2,day:s.level.day,profile,openingProfile,now,admitted,orders:orders.map(saveTicket),stats,session,
       nextArrival:Number.isFinite(s.nextArrival)?s.nextArrival:null})
   }
   function restoreShift(slot) {
     if(s.phase!=="ready")throw Error("请在开店前读取存档。")
     const invalid=()=>{throw Error("本机营业存档无效。")}
     const count=n=>Number.isSafeInteger(n) && n>=0
-    if(slot?.version!==1 || !slot.profile || !slot.openingProfile)invalid()
+    if(![1,2].includes(slot?.version) || !slot.profile || !slot.openingProfile)invalid()
     const profile=profileFor(slot.profile,catalog), opening=profileFor(slot.openingProfile,catalog)
     const config=catalogForProfile(catalog,profile)
     const {level,difficulty}=businessDay(config,profile.cleared+1)
@@ -56,13 +57,22 @@ export function createGame(settings,random=Math.random,{freeOpening=false}={}) {
          !count(o.itemIndex) || o.itemIndex>o.items.length || !count(o.stepIndex) ||
          (o.itemIndex===o.items.length?o.stepIndex!==0:o.stepIndex>=recipeFor(o,config).length) ||
          !Number.isFinite(o.arrived) || o.arrived>now || !Number.isFinite(o.expires) || o.expires<=now)invalid()
-      if(o.job){
-        const j=o.job, coverage=j.coating??j.seasoning
-        if(!stepFor(o,config) || j.command!==stepFor(o,config).command ||
+      const saved=o.portions
+      if(slot.version===2 && o.items.length>1 && (!Array.isArray(saved) || saved.length!==o.items.length ||
+         saved.some(p=>!p || typeof p.packed!=="boolean" || !Number.isFinite(p.quality) || !count(p.stepIndex) ||
+           (p.packed && (p.job || p.hold || p.restingTool || p.stepIndex!==0)))))invalid()
+      if(saved && (slot.version!==2 || o.items.length<2))invalid()
+      preparePortions(o,saved)
+      for(const work of remainingWork(o)){
+       if(work.ticketId && work.stepIndex>=recipeFor(work,config).length)invalid()
+       if(work.job){
+        const j=work.job, coverage=j.coating??j.seasoning
+        if(!stepFor(work,config) || j.command!==stepFor(work,config).command ||
            !Number.isFinite(j.start) || j.start>now || (j.end===null?
            !coverage || !Array.isArray(coverage.distance) || coverage.distance.length!==4 ||
            !coverage.distance.every(n=>Number.isFinite(n) && n>=0) || !Number.isFinite(coverage.required) || coverage.required<=0:
            !Number.isFinite(j.end) || j.end<=now))invalid()
+       }
       }
       o.customer=customer
     }
@@ -82,8 +92,21 @@ export function createGame(settings,random=Math.random,{freeOpening=false}={}) {
   function scheduleNextArrival() {
     s.nextArrival=s.admitted>=s.level.visitors?Infinity:s.now+s.difficulty.interval
   }
+  function kitchenState(){
+    return {...s,orders:s.orders.flatMap(remainingWork)}
+  }
+  function resolveWork(id,itemIndex){
+    const ticket=s.orders.find(t=>t.id===id || t.portions?.some(p=>p.id===id))
+    if(!ticket)return {}
+    if(ticket.id===id && ticket.portions && Number.isInteger(itemIndex) && itemIndex<ticket.items.length){
+      const part=ticket.portions[itemIndex]
+      return {ticket,work:part && !part.packed?part:null}
+    }
+    const work=ticket.id===id?currentWork(ticket):ticket.portions.find(p=>p.id===id && !p.packed)
+    return {ticket,work}
+  }
   function useKitchen(cmd,o,emit,toolId) {
-    const error=kitchen(cmd,o,s,c,emit,toolId)
+    const error=kitchen(cmd,o,kitchenState(),c,emit,toolId)
     // Let the next guest order while the first basket cooks, even on opening day.
     if(!error && cmd.type==="StartCooking" && s.admitted===1 &&
        s.admitted<s.level.visitors && s.orders.length<s.difficulty.capacity) {
@@ -99,12 +122,15 @@ export function createGame(settings,random=Math.random,{freeOpening=false}={}) {
     change(emit=>{
       while(s.phase==="open") {
         let due=s.nextArrival
-        for(const order of s.orders)due=Math.min(due,order.expires,order.job?.end??Infinity)
+        for(const order of s.orders){
+          due=Math.min(due,order.expires)
+          for(const p of remainingWork(order))due=Math.min(due,p.job?.end??Infinity)
+        }
         if(due>end) break
         s.now=due
         for(const o of [...s.orders]) {
           if(o.expires<=due) failOrder(s,o,c,"expired",emit)
-          else if(o.job?.end===due) finishJob(o,s,c,emit)
+          else for(const p of remainingWork(o))if(p.job?.end===due)finishJob(p,s,c,emit)
         }
         if(s.nextArrival===due) {
           if(s.orders.length<s.difficulty.capacity && s.admitted<s.level.visitors) arrive(s,c,random,emit)
@@ -113,7 +139,8 @@ export function createGame(settings,random=Math.random,{freeOpening=false}={}) {
         settleAfterLastGuest(emit)
       }
       if(s.phase==="open") s.now=end
-      for(const o of s.orders) if(o.job?.end!=null) emit("CookingProgressChanged",{orderId:o.id,progress:(s.now-o.job.start)/(o.job.end-o.job.start)})
+      for(const ticket of s.orders)for(const o of remainingWork(ticket))if(o.job?.end!=null)
+        emit("CookingProgressChanged",{orderId:o.id,progress:(s.now-o.job.start)/(o.job.end-o.job.start)})
     })
   }
   function phase(from,to) {
@@ -167,11 +194,11 @@ export function createGame(settings,random=Math.random,{freeOpening=false}={}) {
       if(cmd?.type==="UnlockMenu") return buyMenu(cmd.menuId,c,s,workshopOpen(s.phase),emit)
       if(cmd?.type==="UnlockSeasoning") return buySeasoning(cmd.seasoningId,c,s,workshopOpen(s.phase),emit)
       if(s.phase!=="open") return "请先开始或继续营业。"
-      const o=s.orders.find(o=>o.id===cmd?.orderId)
+      const {ticket,work:o}=resolveWork(cmd?.orderId,cmd?.itemIndex)
       if(!o) return "这张小票已离开柜台。"
       if(cmd.type==="SelectSeasoning")return selectSeasoning(cmd,o,emit)
       if(cmd.type==="CoatIngredient" || cmd.type==="SpreadSeasoning")return spreadAcrossDish(cmd,o,emit,()=>finishJob(o,s,c,emit))
-      if(cmd.type==="SendStock")return sendStock(cmd,o,s,c,emit,useKitchen)
+      if(cmd.type==="SendStock")return sendStock(cmd,o,kitchenState(),c,emit,useKitchen)
       if(cmd.type==="MoveIngredient"){
         const move=moveFor(o,c)
         if(!move || o.itemIndex!==cmd.itemIndex || o.stepIndex!==cmd.stepIndex) return "台面状态已更新，请重新拿取。"
@@ -181,7 +208,13 @@ export function createGame(settings,random=Math.random,{freeOpening=false}={}) {
         cmd={type:"ServeOrder",orderId:o.id}
       }
       if(cmd.type!=="ServeOrder") return useKitchen(cmd,o,emit)
-      if(stepFor(o,c) || o.itemIndex!==o.items.length) return "小票上的餐品还未全部打包。"
+      if(o!==ticket || stepFor(o,c) || o.itemIndex!==o.items.length) return "小票上的餐品还未全部打包。"
+      if(ticket.portions){
+        const qualityLoss=ticket.portions.reduce((sum,p)=>sum+Math.max(0,o.quality-p.quality),0)
+        o.quality=Math.max(c.economy.minQuality,o.quality-qualityLoss)
+        const starts=[o.started,...ticket.portions.map(p=>p.started)].filter(Number.isFinite)
+        o.started=starts.length?Math.min(...starts):o.arrived
+      }
       const receipt=sale(o,s,c)
       if(o.customer.special && receipt.quality<o.customer.minQuality) failOrder(s,o,c,"quality",emit)
       else {
@@ -200,7 +233,7 @@ export function createGame(settings,random=Math.random,{freeOpening=false}={}) {
       progress:coverage?coatingProgress(coverage):o.job?(s.now-o.job.start)/(o.job.end-o.job.start):0}
   }
   function getKitchenTiming(orderId) {
-    const order=s.orders.find(o=>o.id===orderId)
+    const {work:order}=resolveWork(orderId)
     return {now:s.now,order:order?orderTiming(order):null}
   }
   function orderTitles(order) {
@@ -210,11 +243,21 @@ export function createGame(settings,random=Math.random,{freeOpening=false}={}) {
     return Array.from(counts,([id,count])=>c.menu.find(m=>m.id===id).name+(count>1?" ×"+count:""))
   }
   function getGameSnapshot() {
-    const orders=s.orders.map(o=>({...o,orderTitles:orderTitles(o),...orderTiming(o),step:stepFor(o,c)??null,recipe:recipeFor(o,c),
-      move:moveFor(o,c),placementBlock:placementBlock(o,stepFor(o,c),s,c),ready:o.itemIndex===o.items.length}))
+    const kitchen=kitchenState(),workOrders=[]
+    const orders=s.orders.map(ticket=>{
+      const {portions,...base}=ticket
+      const parts=portions?.map(p=>({id:p.id,itemIndex:p.itemIndex,packed:p.packed}))
+      const packedCount=parts?parts.filter(p=>p.packed).length:ticket.itemIndex
+      const remaining=remainingWork(ticket)
+      const rows=(remaining.length?remaining:[ticket]).map(o=>({...base,...o,portions:parts,ticketId:ticket.id,
+        orderTitles:orderTitles(ticket),packedCount,...orderTiming(o),step:stepFor(o,c)??null,recipe:recipeFor(o,c),
+        move:moveFor(o,c),placementBlock:placementBlock(o,stepFor(o,c),kitchen,c),ready:o.itemIndex===o.items.length}))
+      workOrders.push(...rows)
+      return rows[0].id===ticket.id?rows[0]:{...rows[0],id:ticket.id}
+    })
     const stationLoads={}
     for(const id of [...c.tools.map(t=>t.id),"rack"]){
-      stationLoads[id]=stationLoad(id,s,c)
+      stationLoads[id]=stationLoad(id,kitchen,c)
     }
     const tools=c.tools.map(t=>{
       const nextCost=upgradeCost(t,s.profile,"speed",c.economy),nextCapacityCost=upgradeCost(t,s.profile,"capacity",c.economy)
@@ -232,14 +275,14 @@ export function createGame(settings,random=Math.random,{freeOpening=false}={}) {
     })
     const offer=m=>menuOffer(m,c,s,workshopOpen(s.phase))
     const setMeals=c.setMeals.map(offer)
-    return copyData({...s,finaleDay:c.finale?.day??null,setMealReward:c.economy.setMealReward??0,staminaRules,nextArrival:Number.isFinite(s.nextArrival)?s.nextArrival:null,orders,tools,stationLoads,setMeals,setMeal:c.setMeal?setMeals[0]:null,
+    return copyData({...s,finaleDay:c.finale?.day??null,setMealReward:c.economy.setMealReward??0,staminaRules,nextArrival:Number.isFinite(s.nextArrival)?s.nextArrival:null,orders,workOrders,tools,stationLoads,setMeals,setMeal:c.setMeal?setMeals[0]:null,
       balance:Math.max(0,s.profile.coins+(["open","paused"].includes(s.phase)?s.stats.revenue-s.stats.loss+(s.stats.setMealRewards??0):0)),
       menu:c.menu.map(m=>({...offer(m),recipeSteps:c.recipes[m.recipe]})),
       customers:c.customers.map(guest=>({...guest,unlocked:s.profile.visitedCustomerIds.includes(guest.id)})),
       seasonings:(c.seasonings??[]).map(spice=>seasoningOffer(spice,c,s,workshopOpen(s.phase)))})
   }
   reset(profileFor(null,catalog))
-  return {initialize,startGame,exportShift,restoreShift,getStockTray:activeId=>stockTray(s,c,activeId),pauseGame:()=>phase("open","paused"),resumeGame:()=>phase("paused","open"),restartGame,resetCampaign,creditRewardedVideo,
+  return {initialize,startGame,exportShift,restoreShift,getStockTray:activeId=>stockTray(kitchenState(),c,resolveWork(activeId).work?.id),pauseGame:()=>phase("open","paused"),resumeGame:()=>phase("paused","open"),restartGame,resetCampaign,creditRewardedVideo,
     advance,dispatchCommand,getGameSnapshot,getKitchenTiming,getPhase:()=>s.phase,getProfile:()=>copyData(s.profile),
     subscribeEvents(fn){listeners.add(fn);return ()=>listeners.delete(fn)}}
 }

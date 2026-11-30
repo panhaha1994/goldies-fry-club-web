@@ -26,7 +26,7 @@ export function catalogForProfile(c,profile) {
   return withSetMeals({...c,tools,menu})
 }
 export function profileFor(saved,c) {
-  if(saved==null) return {version:c.version,equipmentShopVersion:1,cleared:0,coins:0,upgrades:{},capacityUpgrades:{},purchasedMenuIds:[],purchasedSeasoningIds:[],purchasedToolIds:[],visitedCustomerIds:[],energy:staminaRules.max,paidDay:0}
+  if(saved==null) return {version:c.version,equipmentShopVersion:2,cleared:0,coins:0,upgrades:{},capacityUpgrades:{},purchasedMenuIds:[],purchasedSeasoningIds:[],purchasedToolIds:[],visitedCustomerIds:[],energy:staminaRules.max,paidDay:0}
   const legacy=saved.version===1
   if((!legacy && saved.version!==c.version) || !Number.isSafeInteger(saved.cleared) || saved.cleared<0 ||
      saved.cleared>=Number.MAX_SAFE_INTEGER || (legacy && saved.cleared>3) ||
@@ -49,10 +49,10 @@ export function profileFor(saved,c) {
   const energy=Number.isInteger(saved.energy)?Math.max(0,Math.min(staminaRules.max,saved.energy)):staminaRules.max
   const paidDay=saved.paidDay===saved.cleared+1?saved.paidDay:0
   const purchasedMenuIds=restoreMenuPurchases({...saved,purchasedToolIds},catalog)
-  const purchasedSeasoningIds=restoreSeasonings(saved,c)
+  const purchasedSeasoningIds=restoreSeasonings({...saved,purchasedToolIds},catalog)
   const visitedCustomerIds=Array.isArray(saved.visitedCustomerIds)
     ? saved.visitedCustomerIds.filter((id,i,ids)=>ids.indexOf(id)===i && c.customers.some(guest=>guest.id===id)) : []
-  return {...copyData(saved),equipmentShopVersion:1,capacityUpgrades:{...capacityUpgrades},purchasedMenuIds,purchasedSeasoningIds,purchasedToolIds,visitedCustomerIds,version:c.version,energy,paidDay,...(legacyCleared?{legacyCleared}:{})}
+  return {...copyData(saved),equipmentShopVersion:2,capacityUpgrades:{...capacityUpgrades},purchasedMenuIds,purchasedSeasoningIds,purchasedToolIds,visitedCustomerIds,version:c.version,energy,paidDay,...(legacyCleared?{legacyCleared}:{})}
 }
 export function targetMet(s) {
   return s.stats.served>=s.level.targetOrders && s.stats.revenue>=s.level.targetRevenue

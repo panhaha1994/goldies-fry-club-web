@@ -30,20 +30,27 @@ export function buyTool(tool,s,shopOpen,emit,c) {
 }
 
 export function restoreToolPurchases(saved,c) {
-  const ownedMenu=c.menu.filter(m=>Array.isArray(saved.purchasedMenuIds) && saved.purchasedMenuIds.includes(m.id))
+  const ownedMenu=c.menu.filter(m=>saved.purchasedMenuIds===undefined
+    ? m.cleared<=saved.cleared && m.legacyAutoUnlock!==false
+    : Array.isArray(saved.purchasedMenuIds) && saved.purchasedMenuIds.includes(m.id))
   // Creator's loose spread transform assumes arrays. Materialize the IDs before migration.
   const required=Array.from(new Set(ownedMenu.flatMap(m=>m.requiredToolIds??[])))
-  const ids=saved.purchasedToolIds===undefined?required:saved.purchasedToolIds
+  const ids=saved.purchasedToolIds===undefined && (saved.equipmentShopVersion??0)<2 ? required : saved.purchasedToolIds
   if(!Array.isArray(ids) || new Set(ids).size!==ids.length ||
-    ids.some(id=>!c.tools.some(t=>t.id===id && t.unlockCost && t.cleared<=saved.cleared)) ||
-    required.some(id=>!ids.includes(id)))throw Error("设备购买存档无效")
+    ids.some(id=>!c.tools.some(t=>t.id===id && t.unlockCost && t.cleared<=saved.cleared)))throw Error("设备购买存档无效")
   const restored=[...ids]
+  // Preserve earlier purchases that relied on the formerly free seasoning station.
+  const shaker=c.tools.find(t=>t.id==="shaker")
+  if((saved.equipmentShopVersion??0)<2 && shaker?.unlockCost && shaker.cleared<=saved.cleared && !restored.includes(shaker.id)){
+    if(ownedMenu.some(m=>m.servingToolIds?.includes(shaker.id)) || saved.purchasedSeasoningIds?.length || saved.upgrades.shaker>0 || saved.capacityUpgrades?.shaker>0)
+      restored.push(shaker.id)
+  }
+  if(required.some(id=>!restored.includes(id)))throw Error("设备购买存档无效")
   // Earlier shops received the drink dispenser automatically on reaching its opening day.
   if(saved.equipmentShopVersion===undefined){
     for(const tool of c.tools.filter(t=>t.afterMenu && t.cleared<=saved.cleared)){
       const used=ownedMenu.some(m=>m.servingToolIds?.includes(tool.id)) ||
-        saved.upgrades?.[tool.id]>0 || saved.capacityUpgrades?.[tool.id]>0 ||
-        (saved.purchasedMenuIds===undefined && c.menu.some(m=>m.servingToolIds?.includes(tool.id) && m.cleared<=saved.cleared && m.legacyAutoUnlock!==false))
+        saved.upgrades?.[tool.id]>0 || saved.capacityUpgrades?.[tool.id]>0
       if(used && !restored.includes(tool.id))restored.push(tool.id)
     }
   }

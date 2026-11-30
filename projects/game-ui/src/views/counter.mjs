@@ -40,15 +40,18 @@ function ticket(s,o){
  const choices=s.orders.length>1?'<div class="orderlist">'+s.orders.map(x=>{
   const state=x.ready?"可递餐":x.hold?"待起锅":x.job?.toolId==="rack"?"沥油中":x.job?x.step.label+"中":x.selectedMenu?x.step.label:"待选餐"
   const flavor=x.seasoningRequests?.[Math.min(x.itemIndex,x.items.length-1)]
-  return '<button data-order="'+esc(x.id)+'" class="'+(x.id===o.id?'on':'')+'" aria-pressed="'+(x.id===o.id)+'"><strong class="order-title">'+(x.id===o.id?'▶ ':'')+x.orderTitles.map(esc).join('<br>')+'</strong>#'+pad(x.number)+' '+esc(x.customer.name)+(flavor?' · '+esc(flavor.name)+' +'+flavor.priceBonus:'')+' · '+esc(state)+(x.items.length>1?' · 已装袋 '+x.itemIndex+'/'+x.items.length:'')+'<span class="urgent-label" hidden> ⏱ 即将超时</span></button>'
+  return '<button data-order="'+esc(x.id)+'" class="'+(x.id===(o.ticketId??o.id)?'on':'')+'" aria-pressed="'+(x.id===(o.ticketId??o.id))+'"><strong class="order-title">'+(x.id===(o.ticketId??o.id)?'▶ ':'')+x.orderTitles.map(esc).join('<br>')+'</strong>#'+pad(x.number)+' '+esc(x.customer.name)+(flavor?' · '+esc(flavor.name)+' +'+flavor.priceBonus:'')+' · '+esc(state)+(x.items.length>1?' · 已装袋 '+(x.packedCount??x.itemIndex)+'/'+x.items.length:'')+'<span class="urgent-label" hidden> ⏱ 即将超时</span></button>'
  }).join("")+'</div>':""
+ const portions=o.portions && !o.ready?'<div class="orderlist" aria-label="选择本单餐品">'+o.portions.map(p=>
+  '<button type="button" data-portion="'+esc(p.id)+'" aria-pressed="'+(p.id===o.id)+'" '+(p.packed?'disabled':'')+' class="'+(p.id===o.id?'on':'')+'">'+
+  (p.id===o.id?'▶ ':'')+'第 '+(p.itemIndex+1)+' 份 · '+esc(s.menu.find(m=>m.id===o.items[p.itemIndex]).name)+(p.packed?' ✓ 已装袋':'')+'</button>').join("")+'</div>':""
  const choose=!o.job && !o.ready && !o.selectedMenu
  const tastes=o.seasoningRequests??[]
  const meal=o.setMealId?mealOffers(s).find(m=>m.id===o.setMealId):null
  const group=o.setMealId?(o.setMealName??meal?.name??"套餐"):"整单"
- const cart=o.items.length>1?'<small class="combos">已装袋 '+o.itemIndex+'/'+o.items.length+' · '+(meal?art(meal.id,"combo-icon"):"")+esc(group)+(meal?' · 套餐价 '+meal.price+' 金币 · 交付奖励 +'+s.setMealReward:'')+' · '+o.items.map((id,i)=>esc(s.menu.find(m=>m.id===id).name)+(tastes[i]?'（'+esc(flavorText(tastes[i]))+'）':'')).join(" + ")+'</small>':""
+ const cart=o.items.length>1?'<small class="combos">已装袋 '+(o.packedCount??o.itemIndex)+'/'+o.items.length+' · '+(meal?art(meal.id,"combo-icon"):"")+esc(group)+(meal?' · 套餐价 '+meal.price+' 金币 · 交付奖励 +'+s.setMealReward:'')+' · '+o.items.map((id,i)=>esc(s.menu.find(m=>m.id===id).name)+(tastes[i]?'（'+esc(flavorText(tastes[i]))+'）':'')).join(" + ")+'</small>':""
  return choices+'<div class="tickethead"><h2>'+esc(o.customer.name)+'的小票</h2><b>#'+pad(o.number)+'</b></div><span class="urgent-label" id="ticket-urgent" hidden>⏱ 即将超时</span>'+
- '<small class="request">'+esc(o.customer.request)+(o.customer.special?' 品质 ≥ '+o.customer.minQuality:'')+'</small>'+cart+
+ '<small class="request">'+esc(o.customer.request)+(o.customer.special?' 品质 ≥ '+o.customer.minQuality:'')+ '</small>'+cart+portions+
  '<button class="foodrow choice" data-act="dish" '+(choose?'':'disabled')+'><span class="dish">'+art(dish.art)+'</span><span><small>'+(!o.selectedMenu && !o.ready?'点此选择餐品':'餐品 '+Math.min(o.itemIndex+1,o.items.length)+' / '+o.items.length)+'</small><strong>'+esc(dish.name)+'</strong></span></button>'+
  '<div class="ticket-flavor">口味　'+esc(flavorText(tastes[Math.min(o.itemIndex,o.items.length-1)]))+'</div>'+
  (o.selectedMenu?recipeLine(o.recipe,o.stepIndex):'')+

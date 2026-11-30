@@ -25,7 +25,8 @@ export function stockTray(s,c,activeId) {
     const ownedDish=dishes.find(m=>canServeMenu(m,s.profile))
     if(item.hideUntilUsed && !ownedDish) continue
     const pending=s.orders.filter(o=>!o.job && accepts(stepFor(o,c),item))
-    const order=pending.find(o=>o.id===activeId)??(pending.length===1?pending[0]:null)
+    const sameTicket=pending.length && pending.every(o=>(o.ticketId??o.id)===(pending[0].ticketId??pending[0].id))
+    const order=pending.find(o=>o.id===activeId)??(sameTicket?pending[0]:null)
     const sample=ownedDish??dishes[0]
     const step=order?stepFor(order,c):c.recipes[sample?.recipe]?.find(step=>accepts(step,item))
     const tool=c.tools.find(t=>t.id===step?.toolId)?.name??""
