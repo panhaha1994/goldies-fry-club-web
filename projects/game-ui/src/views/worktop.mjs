@@ -48,7 +48,7 @@ function zoneIds(tools){
 export function stockBin(row){
  return '<button type="button" class="stockbin" data-stock="'+esc(row.id)+'" aria-describedby="linestatus"><img alt="" draggable="false" src="'+ingredientAsset(row.art)+'"><b>'+esc(row.name)+'</b></button>'
 }
-export function installWorktop(root,onMove,notify,getStock,options,onClose=()=>{}){
+export function installWorktop(root,onMove,notify,getStock,options,onClose,onSelect){
  const coverage=installCoverage(root,onMove,options)
  const equipment=root.querySelector("#equipment"),piece=root.querySelector("#piece")
  const bins=document.createElement("div")
@@ -113,6 +113,13 @@ export function installWorktop(root,onMove,notify,getStock,options,onClose=()=>{
   if(!row.command){notify(row.detail);return null}
   return {from:"stock",to:row.targetId,name:row.name,orderId:row.command.orderId,command:row.command}
  }
+ function sourceForInput(target){
+  const button=target.closest("#piece,[data-stock],[data-pickup]")
+  if(!button?.hasAttribute("data-pickup"))return button
+  const id=button.dataset.pickup
+  onSelect(id)
+  return active?.orderId===id && !piece.hidden?piece:null
+ }
  function lift(button,move){
   held=move;sourceButton=button;button.classList.add("lifted")
   if(move.command){
@@ -173,14 +180,16 @@ export function installWorktop(root,onMove,notify,getStock,options,onClose=()=>{
   settling.onfinish=()=>{ghost.hidden=true;root.classList.remove("returning");settling?.cancel();settling=null}
  }
  root.addEventListener("pointerdown",e=>{
-  const button=e.target.closest("#piece,[data-stock]")
-  if(!button || e.button!==0 || !e.isPrimary)return
+  if(e.button!==0 || !e.isPrimary)return
   if(drag && drag.id!==e.pointerId && sourceButton?.hasPointerCapture(drag.id))return
+  const switched=!!e.target.closest("[data-pickup]")
+  const button=sourceForInput(e.target)
+  if(!button)return
   const move=pickSource(button)
   if(!move)return
   e.preventDefault();cancel();button.focus({preventScroll:true})
   lift(button,move)
-  drag={id:e.pointerId,startX:e.clientX,startY:e.clientY,x:e.clientX,y:e.clientY}
+  drag={id:e.pointerId,startX:e.clientX,startY:e.clientY,x:e.clientX,y:e.clientY,switched}
   button.setPointerCapture(e.pointerId);root.classList.add("carrying","pointercarry")
   ghost.src=button.querySelector("img").src;ghost.hidden=false;follow()
  },options)
@@ -192,7 +201,7 @@ export function installWorktop(root,onMove,notify,getStock,options,onClose=()=>{
  root.addEventListener("pointerup",e=>{
   if(e.pointerId!==drag?.id)return
   const moved=Math.hypot(e.clientX-drag.startX,e.clientY-drag.startY)>5
-  if(!moved && held?.command){cancel();return}
+  if(!moved && (held?.command || drag.switched)){cancel();return}
   drop(moved?at(e.clientX,e.clientY):null,{x:e.clientX,y:e.clientY})
  },options)
  root.addEventListener("lostpointercapture",e=>{if(drag?.id===e.pointerId&&!sourceButton?.hasPointerCapture(e.pointerId))cancel()},options)
@@ -205,16 +214,18 @@ export function installWorktop(root,onMove,notify,getStock,options,onClose=()=>{
    else {closeTray();slots.get("stock")?.querySelector(".stockopen").focus()}
    hint(trayOpen?"按住原料，拖到对应工位。":"点开冷藏料盘取料。");return
   }
-  const button=e.target.closest("#piece,[data-stock]")
-  if(!button)return
   if(drag || e.repeat && ["Enter"," "].includes(e.key))return
+  if(!["Enter"," ","ArrowLeft","ArrowRight","ArrowDown","ArrowUp"].includes(e.key))return
+  if(choice===null && e.key.startsWith("Arrow"))return
+  const button=sourceForInput(e.target)
+  if(!button)return
   const keys=[...slots.keys()]
   if(["Enter"," "].includes(e.key)){
     e.preventDefault()
     if(choice!==null){drop(keys[choice]);return}
     const move=pickSource(button)
     if(!move)return
-    cancel();lift(button,move)
+    cancel();button.focus({preventScroll:true});lift(button,move)
     choice=keys.indexOf(move.from);root.classList.add("carrying");setOver(keys[choice]);hint("已拿起"+move.name+"。方向键选台面，回车放下。")
   }else if(choice!==null && ["ArrowLeft","ArrowRight","ArrowDown","ArrowUp"].includes(e.key)){
     e.preventDefault();const dir=["ArrowLeft","ArrowUp"].includes(e.key)?-1:1
@@ -298,6 +309,17 @@ export function installWorktop(root,onMove,notify,getStock,options,onClose=()=>{
     const unit=units[i],ticketId=unit.dataset.orderId??""
     unit.classList.toggle("target-ticket",Boolean(ticketId && ticketId===o?.id && o.move?.to===id))
     const ticket=ticketId?s.orders.find(row=>row.id===ticketId):null
+    if(id==="fryer"){
+     let pickup=unit.querySelector("[data-pickup]")
+     if(s.phase==="open" && ticket && ticket.id!==o?.id && ticket.move?.from===id){
+      if(!pickup){pickup=document.createElement("button");pickup.type="button";unit.append(pickup)}
+      if(pickup.dataset.pickup!==ticket.id){
+       pickup.dataset.pickup=ticket.id
+       pickup.textContent=(ticket.isPrep?"备餐":"#"+String(ticket.number).padStart(2,"0"))+" 拿起"
+       pickup.setAttribute("aria-label",pickup.textContent+"炸篮，目标"+zoneName(ticket.move.to,s.tools))
+      }
+     }else pickup?.remove()
+    }
     if(id==="bench")updateLayers(unit,ticket)
     if(id==="board"||id==="shaker")coverage.sync(unit,ticket,s.phase==="open",ticket?.job?.seasoning?platedArt(s,ticket):null,s.seasonings)
     if(unit.dataset.orderId!==ticketId)unit.dataset.orderId=ticketId

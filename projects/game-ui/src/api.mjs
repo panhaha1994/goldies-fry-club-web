@@ -22,7 +22,7 @@ export function mountGameUI(game) {
    const {ingredientId,menuId,seasoningId,targetId,name}=prepDraft
    return tray.filter(row=>row.id===ingredientId).map(row=>({...row,targetId,detail:"提前备餐 · "+name,
     command:{type:"StartPrep",ingredientId,menuId,seasoningId}}))
-  },options,()=>{prepDraft=null})
+  },options,()=>{prepDraft=null},selectTicket)
   $("logo").src=sprite("hen")
   for(const [key,label,glyph] of [["play","营业台","shop"],["menu","菜单图鉴","menu"],["tools","工具升级","tool"]])
    document.querySelector('[data-view="'+key+'"]').innerHTML=icon(glyph,18)+label
