@@ -33,14 +33,14 @@ export function createGame(settings,random=Math.random,{freeOpening=false}={}) {
   }
   const publish=events=>{ for(const e of events) for(const fn of listeners) fn(copyData(e)) }
   function initialize(saved) { reset(profileFor(saved,catalog)); publish([{type:"SessionChanged"}]); return getGameSnapshot() }
-  function exportShift() {
-    if(s.phase!=="paused")throw Error("请先暂停营业。")
+  function exportShift({allowOpen=false}={}) {
+    if(s.phase!=="paused" && !(allowOpen && s.phase==="open"))throw Error("请先暂停营业。")
     const {profile,now,admitted,orders,stats,session}=s
     return copyData({version:11,visitors:s.level.visitors,prep,day:s.level.day,profile,openingProfile,now,admitted,orders:orders.map(saveTicket),stats,session,
       nextArrival:Number.isFinite(s.nextArrival)?s.nextArrival:null})
   }
-  function restoreShift(slot) {
-    if(s.phase!=="ready")throw Error("请在开店前读取存档。")
+  function restoreShift(slot,{allowPaused=false}={}) {
+    if(s.phase!=="ready" && !(allowPaused && s.phase==="paused"))throw Error("请在开店前读取存档。")
     const invalid=()=>{throw Error("本机营业存档无效。")}
     const count=n=>Number.isSafeInteger(n) && n>=0
     if(![1,2,3,4,5,6,7,8,9,10,11].includes(slot?.version) || !slot.profile || !slot.openingProfile)invalid()

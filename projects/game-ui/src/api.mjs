@@ -318,6 +318,10 @@ export function mountGameUI(game) {
   dlg.addEventListener("cancel",e=>{e.preventDefault();hide()},options)
   document.addEventListener("keydown",e=>{if(e.key==="Escape" && !dlg.open && game.getPhase()==="open"){e.preventDefault();show("pause")}},options)
   paint()
+  if(game.getPhase()==="paused"){
+   show("pause","已恢复上次营业进度。")
+   resumeOnClose=true
+  }
   return {
     notify,
     renderFrame(){if(running||dirty||depart)paint()},

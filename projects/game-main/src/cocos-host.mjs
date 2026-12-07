@@ -57,6 +57,8 @@ export function createCocosHost(simulation, platform) {
     sound.setVisible(true)
     skipNextFrame = true
   }
+  const webPage=platform.page,webWindow=webPage?.defaultView
+  function visibility(){if(webPage.hidden)hide();else show()}
 
   function disable() {
     if (!enabled) return
@@ -64,6 +66,9 @@ export function createCocosHost(simulation, platform) {
     enabled = false
     lifecycle.offHide(hide)
     lifecycle.offShow(show)
+    webPage?.removeEventListener("visibilitychange",visibility)
+    webWindow?.removeEventListener("pagehide",hide)
+    webWindow?.removeEventListener("pageshow",visibility)
   }
 
   return {
@@ -72,7 +77,10 @@ export function createCocosHost(simulation, platform) {
       enabled = true
       lifecycle.onHide(hide)
       lifecycle.onShow(show)
-      show()
+      webPage?.addEventListener("visibilitychange",visibility)
+      webWindow?.addEventListener("pagehide",hide)
+      webWindow?.addEventListener("pageshow",visibility)
+      if(webPage)visibility();else show()
     },
     disable,
     update(seconds) {

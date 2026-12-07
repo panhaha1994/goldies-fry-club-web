@@ -6,6 +6,8 @@ export function browserCheckpoint(storage,preview){
   return {
     readCheckpoint:()=>storage.getItem(key)??(preview?storage.getItem(checkpointKey):null),
     writeCheckpoint:value=>storage.setItem(key,value),
+    readAuto:()=>storage.getItem(key+".auto"),
+    writeAuto:value=>storage.setItem(key+".auto",value),
     readShift:()=>storage.getItem(key+".shift"),
     writeShift:value=>storage.setItem(key+".shift",value)
   }
@@ -20,13 +22,31 @@ function kitchenCue(command){
   return "work"
 }
 
-export function createRuntime(simulation,{readCheckpoint,writeCheckpoint,readShift,writeShift,now,onNotice=()=>{},watchRewardedVideo,sound}){
+export function createRuntime(simulation,{readCheckpoint,writeCheckpoint,readShift,writeShift,readAuto,writeAuto,now,onNotice=()=>{},watchRewardedVideo,sound}){
   let previous=now(), writeFailed=false, running=false
   let watching=false,disposed=false
   const getPhase=()=>simulation.getPhase?.()??simulation.getGameSnapshot().phase
+  let lastAutoTime=previous,autoFailed=false,knownAuto=null
+  function saveAuto(clear=false){
+    if(!writeAuto || !simulation.exportShift)return
+    lastAutoTime=now()
+    try{
+      // An older background tab must not replace a newer tab's shift.
+      if((readAuto()??null)!==knownAuto)return
+      const raw=clear?"null":JSON.stringify(simulation.exportShift({allowOpen:true}))
+      if(raw!==knownAuto){writeAuto(raw);knownAuto=raw}
+      autoFailed=false
+    }catch{
+      if(!autoFailed)onNotice("本机未能自动保存营业进度，请检查浏览器的存储权限或剩余空间。")
+      autoFailed=true
+    }
+  }
   const localSlot=readShift && writeShift ? {
     day(){
-      try{return JSON.parse(readShift()??"null")?.day??null}catch{return null}
+      try{
+        const day=JSON.parse(readShift()??"null")?.day
+        return Number.isSafeInteger(day) && day>0?day:null
+      }catch{return null}
     },
     save(){
       try{
@@ -38,7 +58,9 @@ export function createRuntime(simulation,{readCheckpoint,writeCheckpoint,readShi
       try{
         const data=readShift()
         if(!data)return {ok:false,error:"这台设备还没有手动存档。"}
-        simulation.restoreShift(JSON.parse(data))
+        simulation.restoreShift(JSON.parse(data),{allowPaused:true})
+        save()
+        saveAuto()
         return {ok:true}
       }catch{return {ok:false,error:"无法读取本机营业存档，当前进度已保留。"}}
     }
@@ -54,6 +76,13 @@ export function createRuntime(simulation,{readCheckpoint,writeCheckpoint,readShi
   }
   try{simulation.initialize(JSON.parse(readCheckpoint()??"null"))}
   catch{simulation.initialize();onNotice("营业记录无法读取，已进入首日准备。")}
+  if(readAuto && simulation.restoreShift){
+    try{
+      knownAuto=readAuto()??null
+      const shift=JSON.parse(knownAuto)
+      if(shift && shift.day===simulation.getGameSnapshot().level.day)simulation.restoreShift(shift)
+    }catch{onNotice("无法读取本机自动存档，可从店铺记录继续或读取手动存档。")}
+  }
   const unsubscribe=simulation.subscribeEvents(event=>{
     if(event.type==="ToolUpgraded" && event.cost>0)sound?.effect("spend")
     if(event.type==="OrderCompleted"){
@@ -61,16 +90,19 @@ export function createRuntime(simulation,{readCheckpoint,writeCheckpoint,readShi
       sound?.effect(cue)
     }
     if(event.type==="OrderFailed")sound?.stopReward?.()
+    if(writeAuto && (event.type==="OrderCompleted" || event.type==="OrderFailed") && getPhase()==="open")saveAuto()
     if(event.type==="SessionChanged"){
       const phase=getPhase()
       running=phase==="open"
       previous=now()
       sound?.setPhase(phase)
+      if(phase==="paused")saveAuto()
     }
     if(event.type==="LevelCompleted"||event.type==="GameOver"){
       running=false
       sound?.setPhase(event.type==="LevelCompleted"?"summary":"gameover")
       save()
+      saveAuto(true)
     }
     if(event.type==="EnergyChanged" || event.type==="CustomerDiscovered")save()
   })
@@ -82,11 +114,11 @@ export function createRuntime(simulation,{readCheckpoint,writeCheckpoint,readShi
     getStockTray:simulation.getStockTray,
     getPrepChoices:simulation.getPrepChoices,
     subscribeEvents:simulation.subscribeEvents,
-    startGame:simulation.startGame,
+    startGame(){const result=simulation.startGame();if(getPhase()==="open")saveAuto();return result},
     pauseGame:simulation.pauseGame,
     resumeGame:simulation.resumeGame,
     restartGame:simulation.restartGame,
-    resetCampaign(){simulation.resetCampaign();save()},
+    resetCampaign(){simulation.resetCampaign();save();saveAuto(true)},
     async watchEnergyAd(){
       const s=simulation.getGameSnapshot()
       if(s.profile.energy>=s.staminaRules.max)return {ok:false,error:"体力已满。"}
@@ -119,6 +151,7 @@ export function createRuntime(simulation,{readCheckpoint,writeCheckpoint,readShi
         if(cue)sound.effect(cue)
       }
       if(result.ok && checkpointCommands.has(command.type))save()
+      if(result.ok && command.type==="RestartDay")saveAuto()
       return result
     }
   })
@@ -129,7 +162,10 @@ export function createRuntime(simulation,{readCheckpoint,writeCheckpoint,readShi
     // canvases, asynchronously loaded art and expiring notices.
     if(elapsed<(running?80:400))return false
     previous=time
-    if(running)simulation.advance(elapsed)
+    if(running){
+      simulation.advance(elapsed)
+      if(running && time-lastAutoTime>=5000)saveAuto()
+    }
     return true
   }}
 }

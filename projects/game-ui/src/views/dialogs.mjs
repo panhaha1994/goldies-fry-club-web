@@ -94,7 +94,11 @@ export function dialogContent(view,s,message="",orderId=null,levels,menuPage="di
  if(view==="tools" && ["summary","gameover"].includes(s.phase))body+='<button class="mini" data-act="summary">返回今日结算</button>'
  if(view==="help")body='<div class="dialogcopy"><ol><li>开门接单，点开冷藏料盘，按住小票所需的原料拖到首道工位。做饮料时把空纸杯拖到饮品机，做冰淇淋时拖到冰淇淋机。</li><li>把生鸡拖到备料台，再按住鸡肉，在粉盘的四个区域来回裹粉。每完成一区就会出现勾号，四区裹匀后再把鸡肉拖进炸锅。生牛肉饼在备料台自动整形后即可下锅。把食材拖进油锅的空格，炸好后从原格拖到沥油架，错过最佳起锅时间会降低品质。</li><li>沥油时炸锅可以接下一份。需要调味时，把食材从沥油架拖到香料台，有指定口味时先按小票选择香料瓶，再按住瓶子扫过四区。撒匀后按小票提示拼盒或入袋。做汉堡时，先将熟鸡排或熟牛肉饼放上拼盒台，再从冷藏料盘依次拖入面包片、生菜和番茄。最后把餐袋拖到取餐铃。</li><li>当日来客全部离店后收工。顾客超时会离开，按已完成的制作步骤付款，品质拒收后在原小票重做。多单时点小票编号切换。开店前或结算后，可在菜单图鉴用结存金币解锁菜品和香料，也可以升级设备。</li></ol><p>用鼠标或手指按住并拖放。键盘用 Tab 聚焦食材，空格拿起，方向键挑选工位，回车放下。在粉盘或香料台按空格拿起鸡肉或香料瓶，用方向键移动，Esc 松手。</p></div>'
  if(view==="pause")body='<p class="dialogcopy">营业时钟、顾客耐心和厨房工位已暂停。</p><button class="primary" data-close>'+icon("play")+'继续营业</button><button class="mini" data-act="restartDay">重新经营本日</button>'
- if(view==="pause" && localSlot)body+='<button class="mini" data-act="saveShift">'+(localSlot.day()?'更新本机存档':'保存到本机')+'</button><p>下次用同一浏览器打开，在开店前点「继续本机存档」。</p>'
+ if(view==="pause" && localSlot){
+  const saved=localSlot.day()
+  body+='<button class="mini" data-act="saveShift">'+(saved?'更新本机存档':'保存到本机')+'</button>'
+  if(saved)body+='<button class="mini" data-act="loadShift">读取手动存档 · 第 '+saved+' 天</button>'
+ }
  if(view==="summary"){
   const result=s.result
   const a=result?.accounting
