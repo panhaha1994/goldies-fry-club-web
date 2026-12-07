@@ -44,7 +44,7 @@ function updateLayers(unit,order){
 }
 function zoneIds(tools){
  const order=tools.filter(t=>t.unlocked).map(t=>t.id)
- return ["stock",...order.filter(t=>t==="board"||t==="fryer"),"rack",...order.filter(t=>!["board","fryer","bag"].includes(t)),...order.filter(t=>t==="bag"),"pass"]
+ return ["stock",...order.filter(t=>t==="board"||t==="fryer"),"rack",...order.filter(t=>!["board","fryer","rack","bag"].includes(t)),...order.filter(t=>t==="bag"),"pass"]
 }
 export function stockBin(row){
  return '<button type="button" class="stockbin" data-stock="'+esc(row.id)+'" aria-describedby="linestatus"><img alt="" draggable="false" src="'+ingredientAsset(row.art)+'"><b>'+esc(row.name)+'</b></button>'

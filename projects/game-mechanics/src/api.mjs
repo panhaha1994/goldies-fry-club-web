@@ -8,6 +8,11 @@ export {validateConfig}
 export function createSettings(input={version:2,menu,tools,recipes,setMeal,additionalSetMeals,seasonedRecipes,seasonings,levels,customers,difficulty,economy,endlessFromDay,orderScale}) {
   validateConfig(input)
   const data=copyData(input)
+  const fryer=data.tools.find(t=>t.id==="fryer")
+  if(fryer && !data.tools.some(t=>t.id==="rack")){
+    const rack=tools.find(t=>t.id==="rack")
+    data.tools.push({...copyData(rack),cleared:fryer.cleared,upgradeCleared:fryer.upgradeCleared})
+  }
   data.version=2
   // Keep the old snapshot fields readable for older clients.
   for(const level of data.levels){

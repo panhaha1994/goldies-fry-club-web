@@ -82,12 +82,12 @@ export function dialogContent(view,s,message="",orderId=null,levels,menuPage="di
   const gate=Math.max(t.cleared,t.upgradeCleared)
   const gateNote=s.profile.cleared<gate?'<small>完成第 '+gate+' 天可改造</small>':''
   const grade=equipmentLevel(t,s.profile)
-  const picture=workshopStations.includes(t.id)?'<img class="pixel" alt="" src="'+counterAsset(t.id,grade,t.id==="iceCreamMachine"?iceMenu(s.menu):drinkMenu(s.menu))+'">':art(t.art)
+  const picture=t.id==="rack" || workshopStations.includes(t.id)?'<img class="pixel" alt="" src="'+counterAsset(t.id,grade,t.id==="iceCreamMachine"?iceMenu(s.menu):drinkMenu(s.menu))+'">':art(t.art)
   const card='<div class="cardrow" tabindex="-1" data-tool-id="'+esc(t.id)+'">'+picture+'<div><b>'+esc(t.name)+'</b>'
   if(t.unlockCost && !t.unlocked)return card+'<small>'+esc(t.unlockHint)+'</small></div><button type="button" class="mini" data-buy-tool="'+esc(t.id)+'" '+(t.canUnlock?'':'disabled')+'>'+workshopLabel('购入',t.unlockCost)+'</button></div>'
   const level=t.unlocked?'<small>设备等级 '+grade+' 级</small>':''
   return card+level+gateNote+'</div><section class="toolbuys">'+
-    '<button class="mini" data-upgrade="'+esc(t.id)+'" '+(t.canSpeedUp?'':'disabled')+'>'+workshopLabel(t.nextCost==null?'提速已满':'提速',t.nextCost)+'</button>'+
+    (t.upgradeCosts.length?'<button class="mini" data-upgrade="'+esc(t.id)+'" '+(t.canSpeedUp?'':'disabled')+'>'+workshopLabel(t.nextCost==null?'提速已满':'提速',t.nextCost)+'</button>':'')+
     '<button class="mini" data-expand="'+esc(t.id)+'" '+(t.canExpand?'':'disabled')+'>'+workshopLabel(t.nextCapacityCost==null?'容量已满':'加位 '+t.capacity+'→'+(t.capacity+1),t.nextCapacityCost)+'</button></section></div>'
  }).join("")
  if(view==="tools" && s.shopLevel)body='<button class="level-link" data-view="shopLevel">店铺 '+s.shopLevel.level+' 级 · 查看升级条件 ›</button>'+body

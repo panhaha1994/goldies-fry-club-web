@@ -36,7 +36,7 @@ export function restoreRackSlots(work,capacity,moveFor) {
   for(const row of [...draining,...ready]){
     while(occupied.has(next))next++
     if(next<capacity)row.rackSlot=next++
-    else if(row.job)throw Error("正在沥油的餐品超过架位容量。")
+    else if(row.job && row.rackSlot!==null)throw Error("正在沥油的餐品超过架位容量。")
     else {row.rackSlot=null;waiting=true}
   }
   return waiting

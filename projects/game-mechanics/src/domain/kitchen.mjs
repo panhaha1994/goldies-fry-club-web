@@ -25,10 +25,9 @@ export function drainDuration(step,c,profile,ms=step.restMs){
   const tool=c.tools.find(t=>t.id===step.toolId)
   return upgradedDuration(ms,tool,profile)
 }
-export const occupied=(o)=>o.job?.toolId ?? o.hold?.toolId ?? (Number.isInteger(o.rackSlot)?"rack":o.restingTool)
-// The draining rack is supplied with the fryer and gains a place with each new basket.
+export const occupied=(o)=>o.rackSlot===null?null:o.job?.toolId ?? o.hold?.toolId ?? (Number.isInteger(o.rackSlot)?"rack":o.restingTool)
 export function capacityFor(id,c,profile) {
-  const tool=c.tools.find(t=>t.id===(id==="rack"?"fryer":id))
+  const tool=c.tools.find(t=>t.id===id)
   return tool?(tool.baseCapacity??1)+(profile.capacityUpgrades?.[tool.id]??0):1
 }
 export function stationLoad(id,s,c,order) {

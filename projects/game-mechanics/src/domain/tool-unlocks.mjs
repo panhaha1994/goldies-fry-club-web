@@ -13,7 +13,8 @@ const tiers=[[3,2],[4,3],[5,7],[6,12],[7,18]].map(([requiredTools,requiredMenus]
 }))
 
 export function shopLevelFor(c,profile) {
-  const ownedCount=c.tools.filter(tool=>ownsTool(tool,profile)).length
+  // The draining rack comes with the fryer; buying rack space is not a new appliance unlock.
+  const ownedCount=c.tools.filter(tool=>tool.id!=="rack" && ownsTool(tool,profile)).length
   const ownedMenuCount=c.menu.filter(row=>ownsMenu(row,profile)).length+
     c.setMeals.filter(meal=>ownsMenu(meal,profile) && !missingMember(meal,c,profile)).length
   const current=tiers.reduce((reached,tier)=>

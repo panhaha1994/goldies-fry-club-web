@@ -36,14 +36,14 @@ export function createGame(settings,random=Math.random,{freeOpening=false}={}) {
   function exportShift() {
     if(s.phase!=="paused")throw Error("请先暂停营业。")
     const {profile,now,admitted,orders,stats,session}=s
-    return copyData({version:10,visitors:s.level.visitors,prep,day:s.level.day,profile,openingProfile,now,admitted,orders:orders.map(saveTicket),stats,session,
+    return copyData({version:11,visitors:s.level.visitors,prep,day:s.level.day,profile,openingProfile,now,admitted,orders:orders.map(saveTicket),stats,session,
       nextArrival:Number.isFinite(s.nextArrival)?s.nextArrival:null})
   }
   function restoreShift(slot) {
     if(s.phase!=="ready")throw Error("请在开店前读取存档。")
     const invalid=()=>{throw Error("本机营业存档无效。")}
     const count=n=>Number.isSafeInteger(n) && n>=0
-    if(![1,2,3,4,5,6,7,8,9,10].includes(slot?.version) || !slot.profile || !slot.openingProfile)invalid()
+    if(![1,2,3,4,5,6,7,8,9,10,11].includes(slot?.version) || !slot.profile || !slot.openingProfile)invalid()
     const profile=profileFor(slot.profile,catalog), opening=profileFor(slot.openingProfile,catalog)
     const config=catalogForProfile(catalog,profile)
     const {level:scheduled,difficulty}=businessDay(config,profile.cleared+1)
@@ -151,7 +151,12 @@ export function createGame(settings,random=Math.random,{freeOpening=false}={}) {
         row.restingTool="board"
     }
     restoreFryerSlots(work,capacityFor("fryer",config,profile))
-    hasRackWaiters=restoreRackSlots(work,capacityFor("rack",config,profile),row=>moveFor(row,config))
+    const rackCapacity=capacityFor("rack",config,profile)
+    if(slot.version<11){
+      restoreRackSlots(work,capacityFor("fryer",config,profile),row=>moveFor(row,config))
+      for(const row of work)if(row.rackSlot>=rackCapacity)row.rackSlot=null
+    }
+    hasRackWaiters=restoreRackSlots(work,rackCapacity,row=>moveFor(row,config))
     prep=loadedPrep
     c=config; openingProfile=opening; seq=Math.max(seq,session)
     shiftBonusCap=shopLevelFor(c,opening).bonusCap
@@ -429,9 +434,10 @@ export function createGame(settings,random=Math.random,{freeOpening=false}={}) {
     const prepWork=prep.work.map(w=>({...w,...orderTiming(w),step:stepFor(w,c),recipe:recipeFor(w,c),
       move:moveFor(w,c),placementBlock:placementBlock(w,stepFor(w,c),kitchen,c),ready:false}))
     const stationLoads={}
-    for(const id of [...c.tools.map(t=>t.id),"rack"]){
+    for(const {id} of c.tools){
       stationLoads[id]=stationLoad(id,kitchen,c)
     }
+    stationLoads.rack??=stationLoad("rack",kitchen,c)
     const fryerSlots=fryerSnapshot(kitchen.orders,stationLoads.fryer?.capacity??0,c,s.now)
     const rackSlots=rackSnapshot(kitchen.orders,stationLoads.rack.capacity,c,s.now)
     const tools=c.tools.map(t=>{
