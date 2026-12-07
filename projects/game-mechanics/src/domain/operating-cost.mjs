@@ -7,6 +7,7 @@ function portionCost(dish,c,profile,request){
   const baseCost=(dish.baseCost??0)+(spice?.baseCost??0)
   const recipe=(spice && c.seasonedRecipes?.[dish.recipe]) || c.recipes[dish.recipe]
   const tools=new Set(recipe.map(step=>step.toolId))
+  if(recipe.some(step=>step.restMs && step.move?.to==="rack"))tools.add("rack")
   let ranks=0
   for(const id of tools)ranks+=profile.upgrades[id]??0
   const savings=Math.min(ranks,Math.floor(baseCost/4))

@@ -22,8 +22,8 @@ export function machineDuration(tool,profile,difficulty,ms=tool.ms){
 }
 export function drainDuration(step,c,profile,ms=step.restMs){
   if(step.move?.to!=="rack")return ms
-  const tool=c.tools.find(t=>t.id===step.toolId)
-  return upgradedDuration(ms,tool,profile)
+  const rack=c.tools.find(t=>t.id==="rack")
+  return rack?upgradedDuration(ms,rack,profile):ms
 }
 export const occupied=(o)=>o.rackSlot===null?null:o.job?.toolId ?? o.hold?.toolId ?? (Number.isInteger(o.rackSlot)?"rack":o.restingTool)
 export function capacityFor(id,c,profile) {

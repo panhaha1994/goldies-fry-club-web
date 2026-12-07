@@ -446,10 +446,11 @@ export function createGame(settings,random=Math.random,{freeOpening=false}={}) {
       const canShop=workshopOpen(s.phase) && offer.unlocked && s.profile.cleared>=t.upgradeCleared
       const rank=s.profile.upgrades[t.id]??0
       const speed=1+rank*t.efficiencyGain, faster=speed+t.efficiencyGain
-      const savedSeconds=(t.ms*s.difficulty.timeScale*(1/speed-1/faster)/1000).toFixed(2)
+      const baseMs=t.id==="rack"?t.ms:t.ms*s.difficulty.timeScale
+      const savedSeconds=(baseMs*(1/speed-1/faster)/1000).toFixed(2)
       const shorter=Math.round(100*(1-speed/faster))
       const speedBenefit=t.id==="shaker"?"撒料行程减 "+shorter+"%":t.id==="board"?"备料省 "+savedSeconds+" 秒，裹粉行程减 "+shorter+"%":
-        t.id==="fryer"?"炸制每份省 "+savedSeconds+" 秒，沥网同步提速":"每份省 "+savedSeconds+" 秒"
+        "每份省 "+savedSeconds+" 秒"
       return {...t,...offer,speedBenefit,busy:stationLoads[t.id].occupants[0]??null,
         capacity:stationLoads[t.id].capacity,rank:s.profile.upgrades[t.id]||0,nextCost,nextCapacityCost,
         canSpeedUp:canShop && nextCost!==null && s.profile.coins>=nextCost,

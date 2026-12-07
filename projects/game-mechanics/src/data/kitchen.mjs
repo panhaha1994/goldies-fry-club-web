@@ -88,8 +88,8 @@ export const additionalSetMeals=[
 ]
 // Per-device quotes after the one-time opening discount.
 const prices={
-  board:[[800,950],[1000,1500]],fryer:[[140,1100],[1000,1500]],
-  rack:[[],[500,750]],bag:[[750,900],[780,1000]],shaker:[[800,950],[1000,1500]],
+  board:[[800,950],[1000,1500]],fryer:[[800,1100],[1000,1500]],
+  rack:[[500,750],[500,750]],bag:[[750,900],[780,1000]],shaker:[[800,950],[1000,1500]],
   tap:[[825,1000],[1000,1000]],bench:[[850,1050],[1000,1500]],
   iceCreamMachine:[[825,1000],[1000,1050]]
 }
@@ -97,8 +97,8 @@ const tool = (id,name,art,usage,ms,cleared) =>
   ({id,name,art,usage,ms,cleared,upgradeCosts:prices[id][0],baseCapacity:1,capacityCosts:prices[id][1],efficiencyGain:0.35,upgradeCleared:1})
 export const tools = [
   tool("board","备料台","board","切配 · 裹粉",700,0),
-  {...tool("fryer","黄金炸锅","fryer","油炸 · 沥油",12200,0),patienceBaselineMs:2200},
-  tool("rack","沥油架","rack","沥油 · 增加架位",6000,0),
+  {...tool("fryer","黄金炸锅","fryer","油炸",12200,0),patienceBaselineMs:2200},
+  tool("rack","沥油架","rack","沥油",6000,0),
   tool("bag","打包台","bag","装袋 · 封口",550,0),
   {...tool("shaker","香料台","shaker","拖动香料瓶 · 撒匀椒盐",850,1),unlockCost:40,recipeBeforeTool:true},
   {...tool("tap","饮品机","tap","加冰 · 接饮",6100,3),patienceBaselineMs:1100,unlockCost:140,afterMenu:true},
