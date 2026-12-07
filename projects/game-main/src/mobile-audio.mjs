@@ -11,19 +11,21 @@ export function mobileAudio(onGesture) {
   const buffers = new Map()
   function load(url) {
     if (!buffers.has(url)) {
-      const loading = fetch(url).then(response => {
+      const entry = {}
+      entry.loading = fetch(url).then(response => {
         if (!response.ok) throw Error("Audio HTTP " + response.status)
         return response.arrayBuffer()
       }).then(bytes => new Promise((resolve, reject) => context.decodeAudioData(bytes, resolve, reject)))
-      buffers.set(url, loading)
-      loading.catch(() => buffers.delete(url))
+        .then(buffer => { entry.buffer = buffer; return buffer })
+      buffers.set(url, entry)
+      entry.loading.catch(() => buffers.delete(url))
     }
     return buffers.get(url)
   }
   function gesture(event) {
     if (!event.isTrusted) return
     if (!context && !fallback) {
-      try { context = new Context() } catch { fallback = true }
+      try { context = new Context({latencyHint:"interactive"}) } catch { fallback = true }
       try { if (navigator.audioSession) navigator.audioSession.type = "playback" } catch {}
     }
     if (context && context.state !== "running") context.resume().catch(() => {})
@@ -56,7 +58,8 @@ export function mobileAudio(onGesture) {
         pause()
         this.ended = false
         const request = revision
-        const buffer = await load(this.src)
+        const entry = load(this.src)
+        const buffer = entry.buffer || await entry.loading
         if (revision !== request) return
         source = context.createBufferSource()
         source.buffer = buffer
@@ -76,7 +79,8 @@ export function mobileAudio(onGesture) {
   }
   return {
     track,
-    warm(url) { if (context) load(url).catch(() => {}) },
+    get ready() { return !!context },
+    warm(url) { load(url) },
     dispose() {
       for (const name of events) window.removeEventListener(name, gesture, true)
       buffers.clear()

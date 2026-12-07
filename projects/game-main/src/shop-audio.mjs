@@ -29,8 +29,8 @@ export function createShopAudio({wechat,storage,base="audio"}){
   const levels={...defaults},players=new Map(),lastPlayed=new Map()
   let lastSaleTrack=null
   const rewardVoices=[],rewardPath=rewardPathResolver(wechat,base)
-  const pendingTaps=[]
-  let tapTimer=null
+  const tapTimers=new Set()
+  let rewardsWarmed=false
   let active=false,visible=true,disposed=false,phase="ready",playback=null
   const mobile=!wechat && mobileAudio(activate)
   try{
@@ -112,7 +112,6 @@ export function createShopAudio({wechat,storage,base="audio"}){
   }
   function playEffect(name){
     if(!active||!visible||disposed||!levels.effects)return
-    if(name.startsWith("perfect")){playCoin(name);return}
     const sale=name==="serve"
     if(sale)stopSale()
     const track=player(name)
@@ -129,25 +128,23 @@ export function createShopAudio({wechat,storage,base="audio"}){
     tryAudio(()=>track.play()?.catch(()=>{}))
   }
   function cancelTaps(){
-    clearTimeout(tapTimer)
-    tapTimer=null
-    pendingTaps.length=0
+    for(const timer of tapTimers)clearTimeout(timer)
+    tapTimers.clear()
   }
-  function nextTap(){
-    tapTimer=null
-    if(!pendingTaps.length)return
-    playEffect(pendingTaps.shift())
-    // Keep a gap after the last strike too, for back-to-back receipts.
-    tapTimer=setTimeout(nextTap,tapIntervalMs)
+  function playReceipt(cue,remaining){
+    playCoin(cue)
+    if(remaining<=1)return
+    const timer=setTimeout(()=>{
+      tapTimers.delete(timer)
+      playReceipt(cue,remaining-1)
+    },tapIntervalMs)
+    tapTimers.add(timer)
   }
   function effect(name="work"){
     if(!active||!visible||disposed||!levels.effects)return
     if(name.startsWith("perfect")){
       const count=Math.min(perfectCueLimit,Math.max(1,Math.trunc(Number(name.slice(7)))||1))
-      const cue=perfectCue(count)
-      if(mobile && count<perfectCueLimit)mobile.warm(base+"/"+perfectCue(count+1)+".wav")
-      for(let i=0;i<count;i++)pendingTaps.push(cue)
-      if(tapTimer===null)nextTap()
+      playReceipt(perfectCue(count),count)
       return
     }
     if(name==="serve")cancelTaps()
@@ -157,8 +154,13 @@ export function createShopAudio({wechat,storage,base="audio"}){
     if(disposed || !visible)return
     const first=!active
     active=true;music()
-    if(mobile && levels.effects)mobile.warm(base+"/perfect.wav")
+    warmRewards()
     if(first && levels.effects)for(const cue of cues)player(cue)
+  }
+  function warmRewards(){
+    if(rewardsWarmed || !mobile?.ready || !levels.effects)return
+    rewardsWarmed=true
+    for(let tier=1;tier<=perfectCueLimit;tier++)mobile.warm(base+"/"+perfectCue(tier)+".wav")
   }
   return {
     levels:()=>({...levels}),
@@ -182,6 +184,7 @@ export function createShopAudio({wechat,storage,base="audio"}){
       try{if(wechat)wechat.setStorageSync(soundKey,saved);else storage?.setItem(soundKey,saved)}catch{}
       if(key==="music")music()
       else{
+        if(active)warmRewards()
         if(!levels.effects){cancelTaps();stopSale()}
         for(const {track} of rewardVoices)tryAudio(()=>{track.volume=levels.effects/100})
         for(const [name,track] of players)if(!isMusic(name))tryAudio(()=>{track.volume=levels.effects/100})
