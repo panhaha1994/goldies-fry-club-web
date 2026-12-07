@@ -18,7 +18,6 @@
     #startup button:hover { background:#2e5a59 }
     #startup button:active { transform:translateY(2px); box-shadow:0 1px 0 #373348 }
     #startup button:focus-visible { outline:3px solid #9d3f30; outline-offset:5px }
-    #web-entry { color:#245954; padding:10px; font-weight:700 }
   </style>
 </head>
 <body>
@@ -40,7 +39,6 @@
     </svg>
     <strong>咔滋炸鸡社</strong><span id="load-message">正在加载厨房…</span>
     <button hidden onclick="location.reload()">重新加载</button>
-    <a id="web-entry" href="../index.html" hidden>打开普通网页版</a>
   </section>
   <script>
     (function () {
@@ -52,10 +50,6 @@
         clearTimeout(slow);
         document.getElementById('load-message').textContent = text;
         startup.querySelector('button').hidden = false;
-        // A standalone Cocos export may not have the sibling web game.
-        if (/\/cocos\/(?:index\.html)?$/i.test(location.pathname)) {
-          document.getElementById('web-entry').hidden = false;
-        }
       }
       function failed(event) {
         if (event.target.tagName !== 'SCRIPT') return;
