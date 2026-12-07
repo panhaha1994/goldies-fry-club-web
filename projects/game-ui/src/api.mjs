@@ -6,6 +6,7 @@ import {counter} from "./views/counter.mjs"
 import {ticketClock,esc,mealOffers,saleMessage,perfectTimeLabel} from "./views/presenter.mjs"
 import {dialogContent} from "./views/dialogs.mjs"
 import {installWorktop} from "./views/worktop.mjs"
+import {saleSparks} from "./views/sale-sparks.mjs"
 
 export function mountGameUI(game) {
   const removeShell=mountShell()
@@ -17,6 +18,8 @@ export function mountGameUI(game) {
   let levelParent=null,finalSale=""
   let menuPage="dishes",guestPage=0
   let depart=null,toastTimer,running=false
+  const sparks=saleSparks(), pendingSparks=[]
+  function clearSparks(){pendingSparks.length=0;sparks.clear()}
   const line=installWorktop($("worktop"),({type,...payload})=>command(type,payload),notify,() => {
    const tray=game.getStockTray(stockTicket===selected?selected:null)
    if(!prepDraft)return tray
@@ -38,6 +41,7 @@ export function mountGameUI(game) {
   }
   function nav(){document.querySelectorAll("[data-view]").forEach(b=>b.classList.toggle("active",b.dataset.view===(view==="guests"?"menu":["menu","tools","shopLevel"].includes(view)?view:"play")))}
   function show(key,message=""){
+   if(key!=="summary")clearSparks()
    line.closeTray()
    if(key==="shopLevel" && view!=="shopLevel")levelParent=view
    if(!dlg.open){
@@ -56,6 +60,7 @@ export function mountGameUI(game) {
    nav()
   }
   function hide(resume=true){
+   clearSparks()
    if(resume && view==="shopLevel" && levelParent){show(levelParent);dlg.querySelector('[data-view="shopLevel"]')?.focus();return}
    if(resume && view==="guests"){show("menu");dlg.querySelector('[data-view="guests"]')?.focus();return}
    if(resume && view==="restartDay"){show(game.getPhase()==="paused"?"pause":"summary");return}
@@ -101,6 +106,7 @@ export function mountGameUI(game) {
     rankButton.hidden=!s.shopLevel
     if(s.shopLevel)rankButton.textContent="店铺 "+s.shopLevel.level+" 级"
     const v=counter(s,o)
+    if(s.phase==="paused")clearSparks()
     paintMetrics(v.metrics)
     for(const key of ["day","status","ticket"])$(key).innerHTML=v[key]
     const savedDay=s.phase==="ready" && game.localSlot?.day()
@@ -139,6 +145,12 @@ export function mountGameUI(game) {
    }
    if(o?.job && meter && $("jobbar"))$("jobbar").value=meter.progress
    line.updateTiming(meter,o?.job,live.now,o?.quality)
+   if(pendingSparks.length){
+    const summary=view==="summary"
+    const fire=document.querySelector((summary?"#dialog .daily-income":"#metrics")+" .perfect-flame")
+    const bell=document.querySelector('[data-zone="pass"] .machine')
+    for(const count of pendingSparks.splice(0))if(!reduced.matches && (summary || !dlg.open))sparks.fly(count,bell,fire,summary?dlg:null)
+   }
    const elapsed=depart?performance.now()-depart.at:Infinity
    if(elapsed>1200)depart=null
    drawWindow(scene,s.orders,o?.ticketId??selected,depart?{...depart,travel:reduced.matches?0:elapsed/1200}:null,s.phase,live.now,reduced.matches)
@@ -146,13 +158,16 @@ export function mountGameUI(game) {
   const unsubscribe=game.subscribeEvents(e=>{
    if(e.type!=="CookingProgressChanged")dirty=true
    if(e.type==="PreparedFoodAdded")notify("备餐已打包，已放入成品柜。")
-   if(e.type==="SessionChanged")finalSale=""
+   if(e.type==="SessionChanged"){finalSale="";clearSparks()}
    if(e.type==="OrderCompleted"){
+    if(e.perfect && e.perfectStreak>0)pendingSparks.push(e.perfectStreak)
+    else clearSparks()
     const closing=["summary","gameover"].includes(game.getPhase())
     finalSale=closing && e.perfect?"完美交付":""
     notify(closing?"":saleMessage(e))
    }
    if(e.type==="OrderFailed"){
+    clearSparks()
     const message=(e.reason==="quality"?"品质拒收 · 原单待重做":"顾客超时离店 · 已收餐款 +"+e.income+" 金币")+" · 损耗 "+e.loss+" 金币 · 连续完美归零"
     finalSale=["summary","gameover"].includes(game.getPhase())?message:""
     notify(finalSale?"":message)
@@ -325,7 +340,7 @@ export function mountGameUI(game) {
   return {
     notify,
     renderFrame(){if(running||dirty||depart)paint()},
-    pauseForBackground(){line.cancel();if(game.getPhase()==="open")show("pause")},
-    dispose(){events.abort();unsubscribe();clearTimeout(toastTimer);line.dispose();removeShell()}
+    pauseForBackground(){clearSparks();line.cancel();if(game.getPhase()==="open")show("pause")},
+    dispose(){clearSparks();events.abort();unsubscribe();clearTimeout(toastTimer);line.dispose();removeShell()}
   }
 }

@@ -292,3 +292,6 @@
 
 .level-progress .today-cap{grid-column:1/-1;color:#fff3cb;font-weight:700}
 .receipt div{align-items:baseline;gap:12px}.receipt b{white-space:nowrap}
+.sale-sparks { position:fixed; inset:0; width:100%; height:100%; margin:0; padding:0; border:0; background:transparent; pointer-events:none; overflow:hidden; z-index:20 }
+.sale-spark { position:absolute; left:-3px; top:-3px; width:6px; height:6px; border-radius:50%; background:#fff9cd; box-shadow:0 0 0 1px #f5b944,0 0 6px 2px #ffbd49bb; pointer-events:none }
+@media (prefers-reduced-motion:reduce) { .sale-sparks { visibility:hidden } }
