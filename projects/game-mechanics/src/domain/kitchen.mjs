@@ -1,3 +1,5 @@
+import {fryerOwners} from "./fryer.mjs"
+import {rackOwners} from "./rack.mjs"
 import {canServeMenu} from "./menu-unlocks.mjs"
 import {ownsTool} from "./tool-unlocks.mjs"
 
@@ -11,7 +13,19 @@ export function recipeFor(o,c) {
   return steps.map(step=>step.spiceDistance?{...step,label:"撒上"+request.name}:step)
 }
 export const stepFor=(o,c)=>recipeFor(o,c)[o.stepIndex]
-export const occupied=(o)=>o.job?.toolId ?? o.hold?.toolId ?? o.restingTool
+function upgradedDuration(ms,tool,profile){
+  const speed=1+(profile.upgrades[tool.id]??0)*tool.efficiencyGain
+  return Math.max(1,Math.round(ms/speed))
+}
+export function machineDuration(tool,profile,difficulty,ms=tool.ms){
+  return upgradedDuration(ms*difficulty.timeScale,tool,profile)
+}
+export function drainDuration(step,c,profile,ms=step.restMs){
+  if(step.move?.to!=="rack")return ms
+  const tool=c.tools.find(t=>t.id===step.toolId)
+  return upgradedDuration(ms,tool,profile)
+}
+export const occupied=(o)=>o.job?.toolId ?? o.hold?.toolId ?? (Number.isInteger(o.rackSlot)?"rack":o.restingTool)
 // The draining rack is supplied with the fryer and gains a place with each new basket.
 export function capacityFor(id,c,profile) {
   const tool=c.tools.find(t=>t.id===(id==="rack"?"fryer":id))
@@ -24,6 +38,7 @@ export function stationLoad(id,s,c,order) {
 }
 export function placementBlock(o,step,s,c) {
   if(!step || o.job)return ""
+  if(o.rackSlot===null)return "沥油架已满，空格后即可取餐"
   const destination=step.move?.to??step.toolId
   let blocked=destination
   if(!stationLoad(destination,s,c,o).full){
@@ -32,8 +47,8 @@ export function placementBlock(o,step,s,c) {
   }
   if(blocked==="fryer"){
     const ready=s.orders.find(other=>other!==o && other.hold?.toolId==="fryer" && stepFor(other,c)?.move?.to==="rack")
-    if(!ready)return "炸篮已满，等待炸好后起锅"
-    if(!stationLoad("rack",s,c,ready).full)return "先把 #"+String(ready.number).padStart(2,"0")+" 炸篮拖到沥油架"
+    if(!ready)return "锅格已满，等待炸好后起锅"
+    if(!stationLoad("rack",s,c,ready).full)return "把第 "+(ready.hold.fryerSlot+1)+" 格的餐品拖到沥油架"
     return "沥油架已满，等空位后再起锅"
   }
   if(blocked==="shaker"){
@@ -71,13 +86,17 @@ export function finishStep(o,c) {
     o.stepIndex=0; o.selectedMenu=null
   }
   o.selectedTool=null
+  if(Number.isInteger(o.rackSlot) && moveFor(o,c)?.from!=="rack")delete o.rackSlot
 }
 export function finishJob(o,s,c,emit) {
   const job=o.job
   o.job=null
-  if(job.command==="StartCooking") o.hold={toolId:job.toolId,since:s.now}
+  if(job.command==="StartCooking"){
+    o.hold={toolId:job.toolId,since:s.now}
+    if(job.toolId==="fryer")Object.assign(o.hold,{fryerSlot:job.fryerSlot,cookStart:job.start})
+  }
   finishStep(o,c)
-  if(job.seasoning && moveFor(o,c)?.from===job.toolId)o.restingTool=job.toolId
+  if((job.toolId==="board" || job.seasoning) && moveFor(o,c)?.from===job.toolId)o.restingTool=job.toolId
   const next=stepFor(o,c)
   if(next?.move?.ingredientId && next.toolId===job.toolId)o.restingTool=job.toolId
   emit("CookingProgressChanged",{orderId:o.id,progress:1})
@@ -113,17 +132,38 @@ export function kitchen(cmd,o,s,c,emit,toolId=o.selectedTool) {
     }
     if(cmd.type==="CompleteCooking") {
       if(!o.hold) return "还没有可以捞起的餐品。"
+      if(cmd.fryerSlot!==undefined && cmd.fryerSlot!==o.hold.fryerSlot)return "这份食材不在所选锅格。"
+      if(step.move?.to==="rack"){
+        const slots=rackOwners(s.orders,capacityFor("rack",c,s.profile))
+        const index=cmd.rackSlot===undefined?slots.indexOf(null):cmd.rackSlot
+        if(!Number.isInteger(index) || index<0 || index>=slots.length)return "请选择已开放的沥油格。"
+        if(slots[index])return "这格已有餐品，请选择空的沥油格。"
+        o.rackSlot=index
+      }
       o.quality=pickupWindow(o,s,c).quality
       o.hold=null
       if(step.restMs){
-        o.job={toolId:step.move.to,command:cmd.type,start:s.now,end:s.now+step.restMs}
+        o.job={toolId:step.move.to,command:cmd.type,start:s.now,end:s.now+drainDuration(step,c,s.profile)}
         emit("ToolStateChanged",{toolId:step.move.to})
       }else finishStep(o,c)
     } else {
       const t=c.tools.find(t=>t.id===step.toolId)
+      if(cmd.rackSlot!==undefined && cmd.rackSlot!==o.rackSlot)return "这份餐品不在所选沥油格。"
+      let fryerSlot
+      if(t.id==="fryer"){
+        const slots=fryerOwners(s.orders,capacityFor("fryer",c,s.profile))
+        fryerSlot=cmd.fryerSlot===undefined?slots.indexOf(null):cmd.fryerSlot
+        if(!Number.isInteger(fryerSlot) || fryerSlot<0 || fryerSlot>=slots.length)return "请选择锅内已开放的格位。"
+        if(slots[fryerSlot])return "这格已有食材，请选择空格。"
+      }
+      if(Number.isInteger(o.rackSlot)){
+        delete o.rackSlot
+        emit("ToolStateChanged",{toolId:"rack"})
+      }
       const speed=1+(s.profile.upgrades[t.id]||0)*t.efficiencyGain
       o.started??=s.now
       o.job={toolId:t.id,command:cmd.type,start:s.now,end:null}
+      if(fryerSlot!==undefined)o.job.fryerSlot=fryerSlot
       const distance=step.flourDistance??step.spiceDistance
       if(distance) {
         o.job[step.spiceDistance?"seasoning":"coating"]={mask:0,distance:[0,0,0,0],required:distance/speed}
@@ -132,8 +172,7 @@ export function kitchen(cmd,o,s,c,emit,toolId=o.selectedTool) {
           o.job.seasoning.selectedId=null
         }
       } else {
-        const duration=Math.round(t.ms*s.difficulty.timeScale/speed)
-        o.job.end=s.now+Math.max(1,duration)
+        o.job.end=s.now+machineDuration(t,s.profile,s.difficulty)
       }
     }
     if(o.restingTool){

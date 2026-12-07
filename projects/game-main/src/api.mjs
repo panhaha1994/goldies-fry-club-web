@@ -1,3 +1,4 @@
+import {perfectCue} from "./shop-audio.mjs"
 // The host owns wall time and persistence. The simulation owns game time and rules.
 export const checkpointKey = "goldies.fry.club.v1"
 export function browserCheckpoint(storage,preview){
@@ -10,6 +11,14 @@ export function browserCheckpoint(storage,preview){
   }
 }
 const checkpointCommands = new Set(["UpgradeTool","UnlockTool","UnlockMenu","UnlockSeasoning","RestartDay"])
+function kitchenCue(command){
+  if(command.type==="SendStock" || command.type==="StartPrep")return "work"
+  if(command.type!=="MoveIngredient" || command.to==="pass")return
+  if(command.to==="fryer")return "fry"
+  if(command.from==="fryer" && command.to==="rack")return "lift"
+  if(command.to==="bag")return "pack"
+  return "work"
+}
 
 export function createRuntime(simulation,{readCheckpoint,writeCheckpoint,readShift,writeShift,now,onNotice=()=>{},watchRewardedVideo,sound}){
   let previous=now(), writeFailed=false, running=false
@@ -46,7 +55,12 @@ export function createRuntime(simulation,{readCheckpoint,writeCheckpoint,readShi
   try{simulation.initialize(JSON.parse(readCheckpoint()??"null"))}
   catch{simulation.initialize();onNotice("营业记录无法读取，已进入首日准备。")}
   const unsubscribe=simulation.subscribeEvents(event=>{
-    if(event.type==="OrderCompleted")sound?.effect("serve")
+    if(event.type==="ToolUpgraded" && event.cost>0)sound?.effect("spend")
+    if(event.type==="OrderCompleted"){
+      const cue=event.perfect===true?perfectCue(event.bonusStacks):"serve"
+      sound?.effect(cue)
+    }
+    if(event.type==="OrderFailed")sound?.stopReward?.()
     if(event.type==="SessionChanged"){
       const phase=getPhase()
       running=phase==="open"
@@ -100,7 +114,10 @@ export function createRuntime(simulation,{readCheckpoint,writeCheckpoint,readShi
         return {ok:false,error:ticket?"这格属于另一张小票，请放到 #"+String(ticket.number).padStart(2,"0")+" 的工位。":"这张小票已离开柜台。"}
       }
       const result=simulation.dispatchCommand(command)
-      if(result.ok && (command.type==="StartPrep" || command.type==="SendStock" || command.type==="MoveIngredient" && command.to!=="pass"))sound?.effect()
+      if(result.ok && sound){
+        const cue=kitchenCue(command)
+        if(cue)sound.effect(cue)
+      }
       if(result.ok && checkpointCommands.has(command.type))save()
       return result
     }

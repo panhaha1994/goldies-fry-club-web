@@ -1,14 +1,20 @@
 export {createGame} from "./simulation.mjs"
 import {menu,tools,recipes,setMeal,additionalSetMeals,seasonedRecipes,seasonings} from "./data/kitchen.mjs"
-import {levels,customers,difficulty,economy,endlessFromDay} from "./data/campaign.mjs"
+import {levels,customers,difficulty,economy,endlessFromDay,orderScale} from "./data/campaign.mjs"
 import {validateConfig} from "./validation.mjs"
 import {copyData} from "./copy-data.mjs"
 import {businessDay} from "./domain/business-day.mjs"
 export {validateConfig}
-export function createSettings(input={version:2,menu,tools,recipes,setMeal,additionalSetMeals,seasonedRecipes,seasonings,levels,customers,difficulty,economy,endlessFromDay}) {
+export function createSettings(input={version:2,menu,tools,recipes,setMeal,additionalSetMeals,seasonedRecipes,seasonings,levels,customers,difficulty,economy,endlessFromDay,orderScale}) {
   validateConfig(input)
   const data=copyData(input)
   data.version=2
+  // Keep the old snapshot fields readable for older clients.
+  for(const level of data.levels){
+    level.targetOrders=level.visitors
+    level.targetRevenue=0
+    level.reward=0
+  }
   const one=(rows,id)=>copyData(rows.find(row=>row.id===id))
   function later(id) {
     if(typeof id!=="string" || !/^day-[1-9]\d*$/.test(id)) return

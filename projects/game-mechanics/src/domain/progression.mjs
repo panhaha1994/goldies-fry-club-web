@@ -1,6 +1,7 @@
 import {copyData} from "../copy-data.mjs"
 import {withSetMeals,restoreMenuPurchases} from "./menu-unlocks.mjs"
 import {restoreSeasonings} from "./seasonings.mjs"
+import {dailyAccounting} from "./operating-cost.mjs"
 import {ownsTool,restoreToolPurchases} from "./tool-unlocks.mjs"
 
 export const staminaRules=Object.freeze({max:100,dayCost:20})
@@ -54,28 +55,19 @@ export function profileFor(saved,c) {
     ? saved.visitedCustomerIds.filter((id,i,ids)=>ids.indexOf(id)===i && c.customers.some(guest=>guest.id===id)) : []
   return {...copyData(saved),equipmentShopVersion:2,capacityUpgrades:{...capacityUpgrades},purchasedMenuIds,purchasedSeasoningIds,purchasedToolIds,visitedCustomerIds,version:c.version,energy,paidDay,...(legacyCleared?{legacyCleared}:{})}
 }
-export function targetMet(s) {
-  return s.stats.served>=s.level.targetOrders && s.stats.revenue>=s.level.targetRevenue
-}
 export function settle(s,c,emit) {
-  const passed=targetMet(s), before=s.profile.cleared
+  const before=s.profile.cleared
   s.profile.paidDay=0
-  const bonus=passed?s.level.reward:0
-  if(passed) s.profile.cleared=Math.max(before,s.level.day)
+  s.profile.cleared=Math.max(before,s.level.day)
   const openingCoins=s.profile.coins
-  s.profile.coins=Math.max(0,s.profile.coins+s.stats.revenue-s.stats.loss+(s.stats.setMealRewards??0)+bonus)
+  const accounting=dailyAccounting(s.stats)
+  s.profile.coins=Math.max(0,s.profile.coins+accounting.operatingProfit+(s.stats.setMealRewards??0))
   const unlocked=[...c.menu.filter(m=>!m.unlockCost && !m.requiredToolIds),...c.tools.filter(t=>!t.unlockCost),...c.levels].filter(x=>x.cleared>before && x.cleared<=s.profile.cleared).map(x=>x.name)
   const netIncome=s.profile.coins-openingCoins
-  if(!passed){
-    const ledger=s.profile.failedDays??=[]
-    let day=ledger[ledger.length-1]
-    if(day?.day!==s.level.day){day={day:s.level.day,attempts:0,netIncome:0};ledger.push(day)}
-    day.attempts++;day.netIncome+=netIncome
-  }
-  s.result={passed,netIncome,bonus,unlocked,final:false}
-  s.phase=passed?"summary":"gameover"
-  emit(passed?"LevelCompleted":"GameOver",{...s.result})
-  if(bonus) emit("RewardGranted",{amount:bonus,kind:"bonus"})
+  s.result={passed:true,netIncome,bonus:0,unlocked,accounting,final:false,purchaseSpending:0,
+    peakBonusStacks:s.stats.peakBonusStacks}
+  s.phase="summary"
+  emit("LevelCompleted",{...s.result})
   if(unlocked.length) emit("ContentUnlocked",{names:unlocked})
 }
 export function upgradeCost(t,profile,kind,economy={}) {
@@ -96,5 +88,6 @@ export function upgrade(s,t,emit,kind="speed",economy={}) {
   if(s.profile.coins<cost) return "金币不足。"
   const ranks=kind==="capacity"?s.profile.capacityUpgrades:s.profile.upgrades
   s.profile.coins-=cost; ranks[t.id]=(ranks[t.id]??0)+1
+  emit("ToolUpgraded",{toolId:t.id,kind,cost})
   emit("ToolStateChanged",{toolId:t.id})
 }

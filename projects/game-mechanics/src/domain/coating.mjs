@@ -15,7 +15,7 @@ function distanceInPatch(x,y,dx,dy,length,left,top) {
   return Math.max(0,leave-enter)*length
 }
 
-export function spreadAcrossDish(cmd,order,emit,complete) {
+export function spreadAcrossDish(cmd,order,emit,complete,boardBatch) {
   const seasoning=cmd.type==="SpreadSeasoning"
   const coating=seasoning?order.job?.seasoning:order.job?.coating
   if(!coating || order.itemIndex!==cmd.itemIndex || order.stepIndex!==cmd.stepIndex)
@@ -27,15 +27,19 @@ export function spreadAcrossDish(cmd,order,emit,complete) {
     return seasoning?"请在香料台的食材上方拖动香料瓶。":"请在备料台的粉盘内拖动。"
   const dx=x-fromX,dy=y-fromY,length=Math.hypot(dx,dy)
   if(!length)return
-  const previous=coating.mask
-  for(let i=0;i<4;i++) {
-    if(coating.mask & (1<<i))continue
-    const distance=distanceInPatch(fromX,fromY,dx,dy,length,(i%2)*0.55,Math.floor(i/2)*0.55)
-    coating.distance[i]+=distance
-    if(coating.distance[i]+1e-9>=coating.required)coating.mask|=1<<i
+  const distances=[0,1,2,3].map(i=>distanceInPatch(fromX,fromY,dx,dy,length,(i%2)*0.55,Math.floor(i/2)*0.55))
+  for(const work of boardBatch??[order]){
+    const layer=seasoning?work.job?.seasoning:work.job?.coating
+    if(!layer)continue
+    const previous=layer.mask
+    for(let i=0;i<4;i++) {
+      if(layer.mask & (1<<i))continue
+      layer.distance[i]+=distances[i]
+      if(layer.distance[i]+1e-9>=layer.required)layer.mask|=1<<i
+    }
+    if(layer.mask===15)complete(work)
+    else if(layer.mask!==previous)emit("OrderUpdated",{orderId:work.id})
   }
-  if(coating.mask===15)complete()
-  else if(coating.mask!==previous)emit("OrderUpdated",{orderId:order.id})
 }
 
 export function coatingProgress(coating) {

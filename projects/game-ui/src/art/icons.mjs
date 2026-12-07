@@ -28,3 +28,26 @@ export function drawIcon(ctx,id){
   const path=new Path2D(outer);ctx.fillStyle=color;ctx.fill(path);ctx.stroke(path)
   if(inner)ctx.stroke(new Path2D(inner))
 }
+
+// Both the vector sheet and the mobile atlas use the same looping contours.
+export const burnFrames=Array.from({length:16},(_,index)=>{
+ const phase=index*Math.PI/8
+ const wave=(rate,offset=0)=>Math.sin(phase*rate+offset)
+ const pt=(x,y)=>Number(x.toFixed(2))+' '+Number(y.toFixed(2))
+ const tip=pt(12+3.2*wave(1),3.4+1.8*wave(2,.4))
+ const notch=pt(8+1.3*wave(1,.8),12+1.5*wave(1,1.4))
+ const side=pt(19.4+1.1*wave(2),8+2.5*wave(1,1.7))
+ const left=pt(5.2+wave(2,.8),9+2*wave(1,3))
+ const outer='M12 23 C5.5 23.5 1.8 20 2.7 15.7 Q3.1 13.5 '+left+
+  ' Q5.1 12.8 '+notch+' C9.6 10.1 13.8 7.5 '+tip+
+  ' Q18.6 7.3 15.6 13 Q18.4 12 '+side+' C19.1 13 23.3 15.1 20.7 19.4 Q18.4 23.2 12 23Z'
+ const orange='M12 22 C6.5 22.5 3.7 19.3 5.3 15 Q6.4 17.2 7.9 16.8 Q9.9 15.7 '+
+  pt(8.9+wave(1,1.1),12.8+1.3*wave(2))+' Q13.9 12.2 '+pt(13.4+1.9*wave(1),7.6+1.6*wave(2,.2))+
+  ' Q17.3 12.1 14.4 16 Q17.3 15.9 '+pt(18.4+.6*wave(2),12.5+1.2*wave(1,1.7))+' Q21.3 21.1 12 22Z'
+ const core='M11.8 21.7 Q7.9 21.1 8.6 17.8 Q10.7 19 11.3 17.2 Q12.4 15.8 '+
+  pt(11.7+1.4*wave(2,.9),13.1+1.6*wave(1,2.6))+' Q15.9 15.8 14.6 18.3 Q16.1 18.1 16.7 16.7 Q17.6 21.5 11.8 21.7Z'
+ const age=index/16, radius=1.15*Math.sin(Math.PI*age)
+ const x=5.4+1.6*wave(1,.2), y=10.6-age*9.5
+ const spark='M'+pt(x,y-radius*1.5)+' Q'+pt(x+radius*1.5,y)+' '+pt(x,y+radius*1.5)+' Q'+pt(x-radius*1.5,y)+' '+pt(x,y-radius*1.5)+'Z'
+ return [[outer,'#823c2a'],[orange,'#ff8935'],[core,'#ffe491'],[spark,'#ffac45']]
+})

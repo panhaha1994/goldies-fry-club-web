@@ -43,11 +43,18 @@ export function installCoverage(root,onStroke,options){
   const {pad,pointer}=held
   held=null
   cancelAnimationFrame(frame);frame=0;place(pad)
+  pad.surface.classList.remove("gesture-locked")
   pad.button.classList.remove("rubbing")
   pad.button.setAttribute("aria-pressed","false")
   if(pointer!==null && pad.button.hasPointerCapture(pointer))pad.button.releasePointerCapture(pointer)
  }
  function take(pad,pointer,previous){
+  if(pointer!==null){
+   const r=pad.surface.getBoundingClientRect()
+   // A ticket change above the kitchen can reflow the page during a stroke.
+   for(const key of ["left","top","width","height"])pad.surface.style.setProperty("--gesture-"+key,r[key]+"px")
+   pad.surface.classList.add("gesture-locked")
+  }
   held={pad,pointer,previous}
   pad.button.classList.add("rubbing")
   pad.button.setAttribute("aria-pressed","true")
@@ -165,6 +172,7 @@ export function installCoverage(root,onStroke,options){
   }
   if(!enabled && held?.pad.surface===surface)cancel()
   const selection=progress.selectedId??""
+  if(job.coating)paintCrumbs(button,order.coatingCoverage)
   if(surface.dataset.mask===String(mask) && surface.dataset.selection===selection)return
   surface.dataset.mask=String(mask)
   surface.dataset.selection=selection
@@ -175,7 +183,7 @@ export function installCoverage(root,onStroke,options){
   for(let i=0;i<4;i++){
    const done=covered(mask,i)
    surface.children[i].classList.toggle("coated",done)
-   fills[i].hidden=!done
+   if(job.seasoning || !order.coatingCoverage)fills[i].hidden=!done
    if(done)count++
   }
   const ticket="#"+String(order.number).padStart(2,"0")
@@ -183,5 +191,21 @@ export function installCoverage(root,onStroke,options){
   const help=job.seasoning?"按住香料瓶，在食材上来回撒料":"按住食材拖过粉盘"
   button.setAttribute("aria-label",ticket+" "+coverageHint(job,order.seasoningRequests?.[order.itemIndex])+"。"+help+"，或用空格拿起、方向键移动。")
  }
- return {sync,cancel}
+ function paintCrumbs(button,coverage){
+  if(!coverage)return
+  const pad=pads.get(button)
+  if(!pad.flakes)pad.flakes=button.querySelectorAll(".coverage-fill")
+  coverage.forEach((amount,i)=>{
+   const stage=amount===1?8:Math.ceil(amount*7),flake=pad.flakes[i]
+   if(flake.dataset.stage===String(stage))return
+   flake.dataset.stage=String(stage)
+   flake.hidden=stage===0
+   flake.style.setProperty("--crumb-radius",(stage*.56)+"px")
+  })
+ }
+ function updateCoating(getCoverage){
+  for(const surface of root.querySelectorAll(".flour-surface"))
+   paintCrumbs(surface.querySelector(".coat-food"),getCoverage(surface.dataset.id))
+ }
+ return {sync,cancel,updateCoating}
 }

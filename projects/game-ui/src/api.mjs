@@ -3,7 +3,7 @@ import {icon} from "./views/icons.mjs"
 import {sprite} from "./art/sprites.mjs"
 import {drawWindow} from "./art/window.mjs"
 import {counter} from "./views/counter.mjs"
-import {clock,esc,mealOffers} from "./views/presenter.mjs"
+import {ticketClock,esc,mealOffers,saleMessage,perfectTimeLabel} from "./views/presenter.mjs"
 import {dialogContent} from "./views/dialogs.mjs"
 import {installWorktop} from "./views/worktop.mjs"
 
@@ -14,6 +14,7 @@ export function mountGameUI(game) {
   const dlg=$("dialog"),scene=$("window"),reduced=matchMedia("(prefers-reduced-motion: reduce)")
   let stockTicket=null,selected=null,view=null,resumeOnClose=false,dirty=true,snapshot
   let prepDraft=null
+  let levelParent=null,finalSale=""
   let menuPage="dishes",guestPage=0
   let depart=null,toastTimer,running=false
   const line=installWorktop($("worktop"),({type,...payload})=>command(type,payload),notify,() => {
@@ -22,7 +23,7 @@ export function mountGameUI(game) {
    const {ingredientId,menuId,seasoningId,targetId,name}=prepDraft
    return tray.filter(row=>row.id===ingredientId).map(row=>({...row,targetId,detail:"提前备餐 · "+name,
     command:{type:"StartPrep",ingredientId,menuId,seasoningId}}))
-  },options,()=>{prepDraft=null},selectTicket)
+  },options,()=>{prepDraft=null})
   $("logo").src=sprite("hen")
   for(const [key,label,glyph] of [["play","营业台","shop"],["menu","菜单图鉴","menu"],["tools","工具升级","tool"]])
    document.querySelector('[data-view="'+key+'"]').innerHTML=icon(glyph,18)+label
@@ -35,16 +36,17 @@ export function mountGameUI(game) {
    const rows=[...(s.workOrders??s.orders),...(s.prepWork??[])]
    return rows.find(x=>x.id===selected)||rows.find(x=>x.ticketId===selected?.split("~")[0])||rows[0]
   }
-  function nav(){document.querySelectorAll("[data-view]").forEach(b=>b.classList.toggle("active",b.dataset.view===(view==="guests"?"menu":["menu","tools"].includes(view)?view:"play")))}
+  function nav(){document.querySelectorAll("[data-view]").forEach(b=>b.classList.toggle("active",b.dataset.view===(view==="guests"?"menu":["menu","tools","shopLevel"].includes(view)?view:"play")))}
   function show(key,message=""){
    line.closeTray()
+   if(key==="shopLevel" && view!=="shopLevel")levelParent=view
    if(!dlg.open){
     resumeOnClose=game.getPhase()==="open"
     if(resumeOnClose)game.pauseGame()
    }
    if(key==="guests" && view!=="guests")guestPage=0
    if(key==="menu" && view!=="menu" && view!=="guests")menuPage="dishes"
-   view=key;$("dialogbody").innerHTML=dialogContent(key,game.getGameSnapshot(),message,selected,game.sound.levels(),menuPage,guestPage,game.localSlot)
+   view=key;$("dialogbody").innerHTML=dialogContent(key,game.getGameSnapshot(),key==="summary"?message||finalSale:message,selected,game.sound.levels(),menuPage,guestPage,game.localSlot)
    if(key==="prep"){
     $("prepchoices").innerHTML=game.getPrepChoices().map(row=>'<div class="cardrow"><b>'+esc(row.name)+'</b><div class="prep-flavors">'+
      [{id:"",name:"原味"},...row.seasonings].map(f=>'<button class="mini" data-prep="'+esc(row.menuId)+'" data-flavor="'+esc(f.id)+'">'+esc(f.name)+'</button>').join("")+'</div></div>').join("")
@@ -54,12 +56,37 @@ export function mountGameUI(game) {
    nav()
   }
   function hide(resume=true){
+   if(resume && view==="shopLevel" && levelParent){show(levelParent);dlg.querySelector('[data-view="shopLevel"]')?.focus();return}
    if(resume && view==="guests"){show("menu");dlg.querySelector('[data-view="guests"]')?.focus();return}
    if(resume && view==="restartDay"){show(game.getPhase()==="paused"?"pause":"summary");return}
    if(dlg.open)dlg.close()
    view=null
    if(resume && resumeOnClose && game.getPhase()==="paused")game.resumeGame()
    resumeOnClose=false;dirty=true;nav();paint()
+  }
+  const metrics=$("metrics"), nextMetrics=document.createElement("div")
+  let lastMetrics=""
+  function paintMetrics(html){
+   if(html===lastMetrics)return
+   lastMetrics=html
+   if(!metrics.children.length){metrics.innerHTML=html;return}
+   nextMetrics.innerHTML=html
+   const served=$("served").closest(".metric")
+   for(const [i,next] of Array.from(nextMetrics.children).entries()){
+    const cell=metrics.children[i]
+    if(cell!==served){cell.replaceWith(next);continue}
+    const style=next.getAttribute("style")
+    if(style)cell.setAttribute("style",style)
+    else cell.removeAttribute("style")
+    const fire=cell.querySelector(".perfect-flame"), target=next.querySelector(".perfect-flame")
+    if(fire && target){
+     for(const attr of ["style","class","aria-label"]){
+      const value=target.getAttribute(attr)
+      if(fire.getAttribute(attr)!==value)fire.setAttribute(attr,value)
+     }
+    }else if(fire || target)cell.querySelector("i").innerHTML=next.querySelector("i").innerHTML
+    $("served").textContent=next.querySelector("strong").textContent
+   }
   }
   function paint(){
    if(dirty)snapshot=game.getGameSnapshot()
@@ -70,8 +97,12 @@ export function mountGameUI(game) {
    selected=o?.id??null
    if(dirty){
     const focused=document.activeElement,attr=["data-act","data-station","data-order","data-portion"].find(a=>focused?.hasAttribute(a)),value=attr&&focused.getAttribute(attr)
+    const rankButton=$("shop-rank")
+    rankButton.hidden=!s.shopLevel
+    if(s.shopLevel)rankButton.textContent="店铺 "+s.shopLevel.level+" 级"
     const v=counter(s,o)
-    for(const key of ["day","status","metrics","ticket"])$(key).innerHTML=v[key]
+    paintMetrics(v.metrics)
+    for(const key of ["day","status","ticket"])$(key).innerHTML=v[key]
     const savedDay=s.phase==="ready" && game.localSlot?.day()
     if(savedDay){
      const load=document.createElement("button")
@@ -84,23 +115,30 @@ export function mountGameUI(game) {
     line.render({...s,orders:[...(s.workOrders??s.orders),...(s.prepWork??[])]},o)
     dirty=false
    }
-   const remaining=clock(s.level.duration-live.now)
+   const remaining=ticketClock(s,o,live.now).value
    if($("remaining").textContent!==remaining)$("remaining").textContent=remaining
    for(const ticket of s.orders){
-    const urgent=(ticket.expires-live.now)/(ticket.expires-ticket.arrived)<=.2
+    const urgent=!ticket.overdue && (ticket.expires-live.now)/(ticket.expires-ticket.arrived)<=.2
     const chip=$("ticket").querySelector('[data-order="'+CSS.escape(ticket.id)+'"] .urgent-label')
     if(chip && chip.hidden===urgent)chip.hidden=!urgent
     const current=ticket.id===(o?.ticketId??selected) && $("ticket-urgent")
     if(current && current.hidden===urgent)current.hidden=!urgent
    }
    const meter=live.order
+   const deadline=$("perfect-time")
+   if(deadline){
+    const text=perfectTimeLabel(meter?.perfectRemainingMs??o?.perfectRemainingMs,
+      meter?.perfectEquipmentBlocked??o?.perfectEquipmentBlocked)
+    if(deadline.textContent!==text)deadline.textContent=text
+    if(deadline.hidden!==!text)deadline.hidden=!text
+   }
    if(meter && $("patiencebar")){
     $("patiencebar").value=meter.patience
     const percent=Math.ceil(meter.patience*100)+"%"
     if($("patiencetext").textContent!==percent)$("patiencetext").textContent=percent
    }
    if(o?.job && meter && $("jobbar"))$("jobbar").value=meter.progress
-   line.updateTiming(meter,o?.job)
+   line.updateTiming(meter,o?.job,live.now,o?.quality)
    const elapsed=depart?performance.now()-depart.at:Infinity
    if(elapsed>1200)depart=null
    drawWindow(scene,s.orders,o?.ticketId??selected,depart?{...depart,travel:reduced.matches?0:elapsed/1200}:null,s.phase,live.now,reduced.matches)
@@ -108,8 +146,17 @@ export function mountGameUI(game) {
   const unsubscribe=game.subscribeEvents(e=>{
    if(e.type!=="CookingProgressChanged")dirty=true
    if(e.type==="PreparedFoodAdded")notify("备餐已打包，已放入成品柜。")
-   if(e.type==="OrderCompleted"){notify("✓ 交付成功 +"+e.income+" 金币（小费 "+e.tip+"）"+(e.setMealReward?" · 套餐奖 +"+e.setMealReward:""))}
-   if(e.type==="OrderFailed")notify((e.reason==="quality"?"品质未达到顾客要求":"顾客已离开")+" · 损耗 "+e.loss+" 金币")
+   if(e.type==="SessionChanged")finalSale=""
+   if(e.type==="OrderCompleted"){
+    const closing=["summary","gameover"].includes(game.getPhase())
+    finalSale=closing && e.perfect?"完美交付":""
+    notify(closing?"":saleMessage(e))
+   }
+   if(e.type==="OrderFailed"){
+    const message=(e.reason==="quality"?"品质拒收 · 原单待重做":"顾客超时离店 · 已收餐款 +"+e.income+" 金币")+" · 损耗 "+e.loss+" 金币 · 连续完美归零"
+    finalSale=["summary","gameover"].includes(game.getPhase())?message:""
+    notify(finalSale?"":message)
+   }
    if(e.type==="CustomerLeft" && e.reason!=="closed")depart={...e,at:performance.now()}
    if(e.type==="LevelCompleted" || e.type==="GameOver"){if(view!=="summary")show("summary")}
   })
@@ -117,12 +164,13 @@ export function mountGameUI(game) {
    const result=game.dispatchCommand({type,orderId:selected,...p})
    if(result.ok && type==="StartPrep"){selected=stockTicket=result.prepId;prepDraft=null}
    if(result.ok && ["SelectMenuItem","MoveIngredient","SendStock"].includes(type))stockTicket=p.orderId??selected
-   if(result.ok && (type==="SendStock"||type==="SelectSeasoning"))selected=p.orderId
+   if(result.ok && (type==="SendStock"||type==="SelectSeasoning"||type==="MoveIngredient"))selected=p.orderId
    if(type==="CoatIngredient"||type==="SpreadSeasoning"){
+    if(result.ok && !dirty && type==="CoatIngredient")line.updateCoating(id=>game.getKitchenTiming(id).order?.coatingCoverage)
     // Only a newly covered area or the finished job invalidates the kitchen.
     if(dirty){
      const keyboardSource=document.activeElement?.closest(".coverage-tool")
-     if(result.ok)selected=p.orderId
+     if(result.ok && (type!=="CoatIngredient" || !game.getKitchenTiming(p.orderId).order?.coatingCoverage))selected=p.orderId
      paint()
      if(keyboardSource && !keyboardSource.isConnected && !$("piece").hidden)$("piece").focus({preventScroll:true})
     }

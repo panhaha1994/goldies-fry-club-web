@@ -128,12 +128,17 @@ function burger(ctx,beef=false){
   else for(const [x,y,dx,dy] of [[17,22,3,-2],[25,15,3,-1],[37,13,2,2],[44,21,4,1],[28,24,3,1],[50,26,2,1]])
     line(`M${x} ${y}l${dx} ${dy}`,cream,1.9)
 }
-function iceCream(ctx){
+export const iceTints={
+ iceCream:["#fff1ce","#bc925f"],strawberryIceCream:["#ffaab7","#bc4964"],
+ chocolateIceCream:["#ad7556","#59382f"],matchaIceCream:["#bad38a","#577748"]
+}
+function iceCream(ctx,id="iceCream"){
+  const [swirl,ridge]=iceTints[id]
   const {path,line}=pen(ctx)
   path("M10 35Q19 30 52 34L46 56Q44 61 32 62Q19 62 16 57Z","#92ccc4",ink,2)
   path("M14 42Q32 49 50 41L48 47Q31 53 15 47Z",cream,null)
-  path("M11 36Q7 29 18 25Q15 20 25 16Q23 12 31 9Q35 6 33 3Q47 7 43 15Q51 18 47 23Q57 25 52 31Q59 36 51 38Q28 44 11 36Z","#fff1ce",ink,2)
-  line("M25 16q11 3 17-2M18 25q14 4 27-2M13 33q18 5 34-1","#d6b48b",1.7)
+  path("M11 36Q7 29 18 25Q15 20 25 16Q23 12 31 9Q35 6 33 3Q47 7 43 15Q51 18 47 23Q57 25 52 31Q59 36 51 38Q28 44 11 36Z",swirl,ink,2)
+  line("M25 16q11 3 17-2M18 25q14 4 27-2M13 33q18 5 34-1",ridge,1.7)
 }
 function combo(ctx,id){
   const {path,line}=pen(ctx),hasBurger=id==="burgerMeal"
@@ -212,7 +217,7 @@ export function food(ctx,id){
   if(["breastFillet","breadedPatty","cutlet"].includes(id))return patty(ctx,id)
   if(["rawBeefPatty","formedBeefPatty","cookedBeefPatty"].includes(id))return beefPatty(ctx,id)
   if(id==="burger" || id==="beefBurger")return burger(ctx,id==="beefBurger")
-  if(id==="iceCream")return iceCream(ctx)
+  if(iceTints[id])return iceCream(ctx,id)
   if(["burgerMeal","nuggetsMeal","orangeMeal","beefSodaMeal"].includes(id))return combo(ctx,id)
   if(id==="chunks" || id==="breadedChunks")return chickenChunks(ctx,id==="breadedChunks")
   if(["drumstick","raw","breaded","friedWing","wing","breadedWing"].includes(id))return chicken(ctx,id)

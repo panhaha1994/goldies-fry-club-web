@@ -104,7 +104,7 @@ export function drawWindow(canvas,orders,selected,depart,phase,now=0,reduced=fal
   const ctx=canvas.getContext("2d");ctx.save()
   ctx.setTransform(canvas.width/432,0,0,canvas.height/155,0,0)
   bg??=surface(432,155,drawBackground);ctx.drawImage(bg,0,0,432,155)
-  ctx.fillStyle=cream;ctx.textAlign="center";ctx.font="bold 13px Georgia, serif";ctx.fillText("FRY CLUB",56,58);ctx.textAlign="left"
+  ctx.fillStyle=cream;ctx.textAlign="center";ctx.font="bold 13px system-ui, sans-serif";ctx.fillText("FRY CLUB",56,58);ctx.textAlign="left"
   const cast=orders.length?orders.map(o=>({id:o.customer.art,mood:(o.expires-now)<.26*(o.expires-o.arrived)?"angry":"happy",active:o.id===selected,arrival:o.arrived})):
     [{id:depart?.art||"hen",mood:depart?.reason==="expired"||depart?.reason==="quality"?"angry":"happy",chef:!depart}]
   const positions=cast.length===1?[204]:cast.length===2?[185,261]:[155,222,285]

@@ -1,5 +1,5 @@
 import {pen,placed,surface,ink,cream,mint,leaf,steel,red,gold} from "./ink.mjs"
-import {food} from "./food.mjs"
+import {food,iceTints} from "./food.mjs"
 import {fittings} from "./equipment-finishes.mjs"
 const images=new Map()
 function slab(ctx,wood=false){
@@ -8,7 +8,29 @@ function slab(ctx,wood=false){
   path("M7 51L17 38H78L87 51Q86 55 81 55H13Q8 55 7 51Z",wood?"#efc68c":"#cfe3d9")
   line("M13 56h68",cream,1.5)
 }
-export function station(ctx,id,level=1){
+// A nozzle occupies 10 × 26 units on the 96 × 72 machine face.
+export const drinkTints={soda:"#79b950",cola:"#b8473e",juice:"#f29a35",water:"#4c9dc1",sodaWater:"#788ab9",other:"#578b83"}
+export const iceMenu=menu=>menu.filter(m=>Number.isInteger(m.iceCreamSlot)).sort((a,b)=>a.iceCreamSlot-b.iceCreamSlot)
+export const drinkMenu=menu=>menu.filter(m=>m.unlocked && m.recipeSteps?.some(step=>step.move?.from==="stock" && step.move.to==="tap"))
+export function drawNozzle(ctx,art,pouring=false){
+  const {path,line,rect,oval}=pen(ctx),color=iceTints[art]?.[0]??(art==="locked"?"#88868b":drinkTints[art]??drinkTints.other)
+  rect(2.5,6,5,8,1.4,steel,ink,1)
+  rect(3,12,4,2,0.6,ink)
+  rect(.6,.6,8.8,8.5,2,color,ink,1)
+  if(art==="locked"){rect(3,4,4,3,0.5,ink);path("M3.6 4V3a1.4 1.4 0 0 1 2.8 0v1",null,ink,.8)}
+  else if(iceTints[art])line("M2 6q4 1 5-3",iceTints[art][1],1.3)
+  else if(art==="soda")path("M2 4Q5 8 8 3Q8 9 3 7Z",cream,null)
+  else if(art==="cola")line("M2 6q2 0 3-2t3-1",cream,1.4)
+  else if(art==="juice"){oval(5,4.8,2.7,2.7,cream);line("M5 3v2l2 1",color,.9)}
+  else if(art==="sodaWater"){oval(3.5,5.7,1.4,1.4,cream);oval(6.4,3.4,1,1,cream)}
+  else path("M5 2Q9 7 5 7Q1 7 5 2Z",cream,null)
+  if(pouring){
+    line("M5 14v6",color,1.7)
+    path("M1 18H9L7.8 25H2.3Z",cream,ink,.9)
+    line("M3.2 21h3.6",color,1.6)
+  }
+}
+export function station(ctx,id,level=1,outlets=[],activeId=null){
   const {path,line,oval,rect}=pen(ctx)
   oval(48,63,40,3.7,"#52777544")
   if(id==="stock"){
@@ -50,8 +72,7 @@ export function station(ctx,id,level=1){
     rect(19,10,57,50,6,leaf,ink,2);rect(22,12,51,21,4,mint,ink)
     rect(27,16,40,13,3,cream,ink,1);oval(47,22,7,5,gold)
     line("M43 24q4-6 8-5",leaf,1.6)
-    rect(28,34,40,21,2,"#546875");rect(44,32,8,9,2,ink)
-    placed(ctx,38,41,.30,c=>food(c,"cup"))
+    rect(21,32,53,24,2,"#435966",ink,1);line("M23 53h48","#899f9e",1.4)
     rect(17,56,62,7,3,steel,ink);line("M24 58h46",cream,1.3)
   }else if(id==="iceCreamMachine"){
     rect(20,11,54,50,6,"#d9847b",ink,2)
@@ -59,10 +80,7 @@ export function station(ctx,id,level=1){
     rect(22,16,50,14,4,"#ffe2ad",ink,1.6)
     for(const x of [28,33,38])line(`M${x} 20v6`,"#c57e65",1.3)
     oval(63,23,3,3,mint,ink,1)
-    rect(31,31,33,24,3,"#675a64",ink)
-    path("M42 30H55L52 37H46Z",steel,ink,1.4)
-    line("M54 33l5-6",ink,2.7);oval(60,26,3,3,red,ink,1)
-    placed(ctx,35,35,.40,c=>food(c,"iceCream"))
+    rect(20,30,55,25,3,"#675a64",ink)
     rect(18,56,59,7,3,steel,ink,1.8);line("M28 59h38",cream,1.5)
   }else if(id==="bag"){
     slab(ctx,true)
@@ -86,10 +104,15 @@ export function station(ctx,id,level=1){
     oval(54,25,4,2,cream,ink);line("M41 39q2-6 8-7",cream,2.5)
   }else throw new Error("Unknown kitchen station "+id)
   fittings(ctx,id,Math.min(level,5))
+  if(id==="tap" || id==="iceCreamMachine")outlets.forEach((m,i)=>{
+    const pitch=50/outlets.length,width=Math.min(10,pitch)
+    ctx.save();ctx.translate(47+(i+.5-outlets.length/2)*Math.min(13,pitch)-width/2,30)
+    ctx.scale(width/10,1);drawNozzle(ctx,m.unlocked===false?"locked":m.art,m.id===activeId);ctx.restore()
+  })
 }
-export function counterAsset(id,level=1){
-  const key="station-"+id+"-"+Math.min(level,5)
-  if(!images.has(key))images.set(key,surface(96,72,c=>station(c,id,level)).toDataURL())
+export function counterAsset(id,level=1,outlets=[],activeId=null){
+  const key="station-"+id+"-"+Math.min(level,5)+(id==="tap" || id==="iceCreamMachine"?JSON.stringify([outlets.map(m=>[m.id,m.art,m.unlocked]),activeId]):"")
+  if(!images.has(key))images.set(key,surface(96,72,c=>station(c,id,level,outlets,activeId)).toDataURL())
   return images.get(key)
 }
 export function ingredientAsset(id){

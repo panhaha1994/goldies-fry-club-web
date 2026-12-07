@@ -1,0 +1,11 @@
+《咔滋炸鸡社》音效素材署名
+
+装袋的纸张声、交付的收银抽屉声取自 ElevenLabs 官方公开音效库，经过截取、滤波与混音。
+来源：ElevenLabs · https://elevenlabs.io/sound-effects/shop
+纸袋：https://eleven-public-cdn.elevenlabs.io/payloadcms/8k42e6dikmq.mp3
+收银：https://eleven-public-cdn.elevenlabs.io/payloadcms/ynlvgeey1s.mp3
+
+纸袋取自原片 0.016–0.224 秒，收银取自 0.105–0.269 秒。制作工程保留了这两段 22050 Hz 单声道 PCM。
+木台、油炸、提篮、收款旋律与背景音乐由项目本地合成。
+设备升级扣款音由项目本地合成，模拟硬币碰到柜台后落定的两下轻响。
+完美订单采用 Luke.RUSTLTD 的 coin2.wav（CC0），即试听 09「复古奖励币」。来源 https://opengameart.org/content/10-8bit-coin-sounds

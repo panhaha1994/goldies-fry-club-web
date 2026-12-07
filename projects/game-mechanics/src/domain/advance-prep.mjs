@@ -71,6 +71,7 @@ export function detachWork(work,seq,session,c){
   const index=work.itemIndex,menuId=work.items[index],dish=c.menu.find(m=>m.id===menuId)
   const prep=newPrep(seq,session,{menuId,name:dish.name},work.seasoningRequests[index],work.arrived,work.quality)
   for(const key of ["stepIndex","selectedMenu","selectedTool","started","job","hold","restingTool"])prep[key]=work[key]??null
+  if(work.rackSlot!==undefined)prep.rackSlot=work.rackSlot
   return prep
 }
 

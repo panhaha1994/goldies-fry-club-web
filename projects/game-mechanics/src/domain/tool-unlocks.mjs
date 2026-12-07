@@ -1,7 +1,26 @@
-import {ownsMenu} from "./menu-unlocks.mjs"
+import {ownsMenu,missingMember} from "./menu-unlocks.mjs"
 
 export function ownsTool(tool,profile) {
   return profile.cleared>=tool.cleared && (!tool.unlockCost || profile.purchasedToolIds.includes(tool.id))
+}
+
+export function perfectEquipmentBlocked(level,isFinalGuest,tools,profile){
+  return level.day>=65 && isFinalGuest && !tools.some(tool=>ownsTool(tool,profile) && profile.upgrades[tool.id]>0)
+}
+
+const tiers=[[3,2],[4,3],[5,7],[6,12],[7,18]].map(([requiredTools,requiredMenus],index)=>({
+  level:index+1,requiredTools,requiredMenus,bonusCap:(index+1)*3
+}))
+
+export function shopLevelFor(c,profile) {
+  const ownedCount=c.tools.filter(tool=>ownsTool(tool,profile)).length
+  const ownedMenuCount=c.menu.filter(row=>ownsMenu(row,profile)).length+
+    c.setMeals.filter(meal=>ownsMenu(meal,profile) && !missingMember(meal,c,profile)).length
+  const current=tiers.reduce((reached,tier)=>
+    ownedCount>=tier.requiredTools && ownedMenuCount>=tier.requiredMenus?tier:reached,tiers[0])
+  const next=tiers[current.level]
+  return {level:current.level,ownedCount,ownedMenuCount,maxLevel:tiers.length,bonusCap:current.bonusCap,
+    nextRequired:next?.requiredTools??null,nextRequiredMenus:next?.requiredMenus??null,tiers}
 }
 
 export function toolOffer(tool,s,shopOpen,c) {
