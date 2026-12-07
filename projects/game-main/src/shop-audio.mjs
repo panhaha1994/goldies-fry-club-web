@@ -1,4 +1,5 @@
 import {rewardPathResolver} from "./reward-coin.mjs"
+import {mobileAudio} from "./mobile-audio.mjs"
 
 const soundKey="goldies.sound.v1"
 const defaults={music:50,effects:70}
@@ -31,13 +32,14 @@ export function createShopAudio({wechat,storage,base="audio"}){
   const pendingTaps=[]
   let tapTimer=null
   let active=false,visible=true,disposed=false,phase="ready",playback=null
+  const mobile=!wechat && mobileAudio(activate)
   try{
     const raw=wechat?wechat.getStorageSync(soundKey):storage?.getItem(soundKey)
     const saved=typeof raw==="string" && raw?JSON.parse(raw):raw
     for(const key of Object.keys(levels))if(Number.isFinite(saved?.[key]))levels[key]=clamp(saved[key])
   }catch{}
   function newTrack(){
-    return tryAudio(()=>wechat?wechat.createInnerAudioContext?.():typeof Audio==="function"?new Audio():null)
+    return tryAudio(()=>wechat?wechat.createInnerAudioContext?.():mobile?mobile.track():typeof Audio==="function"?new Audio():null)
   }
   function player(name){
     if(!players.has(name)){
@@ -143,6 +145,7 @@ export function createShopAudio({wechat,storage,base="audio"}){
     if(name.startsWith("perfect")){
       const count=Math.min(perfectCueLimit,Math.max(1,Math.trunc(Number(name.slice(7)))||1))
       const cue=perfectCue(count)
+      if(mobile && count<perfectCueLimit)mobile.warm(base+"/"+perfectCue(count+1)+".wav")
       for(let i=0;i<count;i++)pendingTaps.push(cue)
       if(tapTimer===null)nextTap()
       return
@@ -150,14 +153,16 @@ export function createShopAudio({wechat,storage,base="audio"}){
     if(name==="serve")cancelTaps()
     playEffect(name)
   }
+  function activate(){
+    if(disposed || !visible)return
+    const first=!active
+    active=true;music()
+    if(mobile && levels.effects)mobile.warm(base+"/perfect.wav")
+    if(first && levels.effects)for(const cue of cues)player(cue)
+  }
   return {
     levels:()=>({...levels}),
-    activate(){
-      if(disposed)return
-      const first=!active
-      active=true;music()
-      if(first && levels.effects)for(const cue of cues)player(cue)
-    },
+    activate,
     setPhase(value){
       if(value==="ready" || value==="paused" || value==="gameover" || (phase==="summary" && value==="open")){
         cancelTaps()
@@ -197,6 +202,7 @@ export function createShopAudio({wechat,storage,base="audio"}){
       rewardVoices.length=0
       for(const track of players.values())release(track)
       players.clear()
+      if(mobile)mobile.dispose()
     }
   }
 }
